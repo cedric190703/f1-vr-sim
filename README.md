@@ -3,6 +3,29 @@
 An open-wheel racing simulator running in the browser with Three.js — built to be driven
 from the cockpit, with a gamepad, and in a VR headset (WebXR).
 
+![Cockpit view on the grid, start lights coming on](docs/screenshots/grid-cockpit.jpg)
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/tcam.jpg" alt="T-cam view at 219 km/h"></td>
+    <td><img src="docs/screenshots/chase.jpg" alt="Chase camera through a corner"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>T-cam</sub></td>
+    <td align="center"><sub>Chase camera</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/tv.jpg" alt="TV camera following the pack"></td>
+    <td><img src="docs/screenshots/menu.jpg" alt="Main menu: mode, laps, opponents, AI level, assists, graphics, team"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>TV camera</sub></td>
+    <td align="center"><sub>Main menu</sub></td>
+  </tr>
+</table>
+
+<sub>Screenshots taken in a desktop browser on <b>High</b> graphics, with the optional real 2026 car models installed (see below).</sub>
+
 ## Run it
 
 ```bash
