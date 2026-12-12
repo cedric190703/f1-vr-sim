@@ -15,33 +15,76 @@
   .hidden { display: none !important; }
 
   /* ---------- menu ---------- */
-  #menu { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(1200px 600px at 70% 20%, rgba(225,6,0,0.25), transparent 60%), linear-gradient(180deg, rgba(0,0,0,0.55), rgba(0,0,0,0.85)); z-index: 20; backdrop-filter: blur(3px); }
-  .menu-card { width: min(980px, 94vw); max-height: 92vh; overflow: auto; display: grid; grid-template-columns: 1.1fr 1fr; gap: 28px; padding: 34px; background: rgba(10,11,14,0.86); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 30px 80px rgba(0,0,0,0.6); }
-  @media (max-width: 760px) { .menu-card { grid-template-columns: 1fr; padding: 20px; } }
-  .brand { font-weight: 900; font-size: 54px; line-height: 0.95; letter-spacing: -1px; font-style: italic; }
+  #menu { position: fixed; inset: 0; display: flex; padding: 12px; overflow-y: auto; overscroll-behavior: contain; background: radial-gradient(1200px 600px at 70% 20%, rgba(225,6,0,0.25), transparent 60%), linear-gradient(180deg, rgba(0,0,0,0.55), rgba(0,0,0,0.85)); z-index: 20; backdrop-filter: blur(3px); }
+  .menu-card { margin: auto; width: min(1080px, 100%); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "head head" "settings team" "settings go" "help help"; column-gap: clamp(20px, 3vw, 36px); row-gap: 16px; padding: clamp(16px, 3vw, 32px); background: rgba(10,11,14,0.9); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 30px 80px rgba(0,0,0,0.6); }
+  .mhead { grid-area: head; display: flex; align-items: baseline; gap: 6px 18px; flex-wrap: wrap; }
+  .msettings { grid-area: settings; }
+  .mteam { grid-area: team; min-width: 0; }
+  .go { grid-area: go; align-self: end; display: flex; gap: 10px; flex-wrap: wrap; }
+  .mhelp { grid-area: help; }
+  .brand { font-weight: 900; font-size: clamp(34px, 4.6vw, 52px); line-height: 0.95; letter-spacing: -1px; font-style: italic; }
   .brand span { color: var(--red); }
-  .sub { color: #aab; margin: 8px 0 22px; font-size: 15px; }
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
-  .row label { color: #cdd; font-weight: 600; letter-spacing: 0.3px; }
+  .sub { color: #aab; font-size: 15px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; flex-wrap: wrap; }
+  .row:last-child { border-bottom: 0; }
+  .row label, .sechead label { color: #cdd; font-weight: 600; letter-spacing: 0.3px; }
   .seg { display: flex; background: #16181d; border-radius: 8px; padding: 3px; gap: 2px; flex-wrap: wrap; }
   .seg button { background: transparent; color: #aab; border: 0; padding: 6px 11px; border-radius: 6px; font: 600 13px 'Titillium Web'; cursor: pointer; }
+  .seg button:hover { color: #fff; }
   .seg button.on { background: var(--red); color: #fff; }
-  .teams { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 10px 0 4px; }
-  .teams button { height: 40px; border-radius: 8px; border: 2px solid transparent; cursor: pointer; position: relative; overflow: hidden; }
-  .teams button.on { border-color: #fff; box-shadow: 0 0 0 2px var(--red); }
-  .teams button::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 9px; background: var(--acc); }
-  .teamname { font-size: 13px; color: #aab; min-height: 20px; }
-  .go { margin-top: 18px; display: flex; gap: 10px; flex-wrap: wrap; }
-  .btn { flex: 1; min-width: 160px; padding: 14px 18px; font: 900 18px 'Titillium Web'; letter-spacing: 1px; text-transform: uppercase; color: #fff; background: var(--red); border: 0; border-radius: 10px; cursor: pointer; transition: transform .1s, filter .1s; }
+  .sechead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 14px; margin-bottom: 8px; }
+  .teamname { font-size: 13px; color: #fff; font-weight: 700; text-align: right; }
+  .teamname small { color: #aab; font-weight: 600; margin-left: 6px; }
+  .teams { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .team { display: flex; flex-direction: column; padding: 0; border: 0; border-radius: 9px; overflow: hidden; cursor: pointer; background: #16181d; color: #fff; font: inherit; text-align: left; outline: 2px solid transparent; outline-offset: 2px; transition: transform .12s, outline-color .12s; }
+  .team:hover { transform: translateY(-2px); }
+  .team:focus-visible { outline-color: #fff; }
+  .team.on { outline-color: var(--red); }
+  .team .plate { height: clamp(44px, 7.5vh, 64px); display: flex; align-items: center; justify-content: center; padding: 7px 10px; background: #fff; }
+  .team .plate img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .team .plate.nologo { background: var(--base); color: var(--acc); font: 900 italic 15px 'Titillium Web'; text-transform: uppercase; text-align: center; line-height: 1.05; }
+  .team .meta { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 4px 8px 5px; font-size: 12px; font-weight: 600; border-top: 3px solid var(--base); white-space: nowrap; }
+  .team .meta span { overflow: hidden; text-overflow: ellipsis; }
+  .team .meta b { color: #aab; font-weight: 700; }
+  .team.on .meta { background: var(--red); }
+  .team.on .meta b { color: #fff; }
+  .btn { flex: 1; min-width: 150px; padding: 14px 18px; font: 900 18px 'Titillium Web'; letter-spacing: 1px; text-transform: uppercase; color: #fff; background: var(--red); border: 0; border-radius: 10px; cursor: pointer; transition: transform .1s, filter .1s; }
   .btn:hover { filter: brightness(1.15); transform: translateY(-1px); }
   .btn.alt { background: #22252c; }
   .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-  .controls { font-size: 13px; color: #aab; line-height: 1.7; }
+  .mhelp summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: #cdd; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; padding-top: 12px; border-top: 1px solid var(--line); }
+  .mhelp summary::-webkit-details-marker { display: none; }
+  .mhelp summary::before { content: '▸'; color: var(--red); transition: transform .15s; }
+  .mhelp[open] summary::before { transform: rotate(90deg); }
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 24px; font-size: 13px; color: #aab; line-height: 1.7; }
   .controls b { color: #fff; font-weight: 600; }
-  .controls h4 { margin: 14px 0 4px; color: #fff; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; }
+  .controls h4 { margin: 12px 0 4px; color: #fff; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; }
   .kbd { display: inline-block; background: #22252c; border: 1px solid #333; border-bottom-width: 2px; border-radius: 4px; padding: 0 6px; font-size: 12px; color: #fff; }
-  #padStatus { margin-top: 12px; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: #16181d; color: #aab; }
+  #padStatus { font-size: 12px; padding: 3px 10px; border-radius: 20px; background: #16181d; color: #aab; letter-spacing: 0; text-transform: none; font-weight: 600; }
   #padStatus.ok { color: #6f6; }
+  .credits { margin-top: 12px; font-size: 11px; opacity: .55; line-height: 1.5; }
+  .credits a { color: inherit; }
+  /* tablets / narrow windows: one column */
+  @media (max-width: 860px) {
+    .menu-card { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "team" "settings" "go" "help"; }
+    .go { position: sticky; bottom: -12px; margin: 0 calc(-1 * clamp(16px, 3vw, 32px)); padding: 12px clamp(16px, 3vw, 32px); background: linear-gradient(transparent, rgba(10,11,14,0.97) 30%); }
+  }
+  /* phones */
+  @media (max-width: 520px) {
+    #menu { padding: 0; }
+    .menu-card { border-radius: 0; border: 0; min-height: 100%; }
+    .row { flex-direction: column; align-items: stretch; }
+    .seg button { flex: 1; }
+    .teams { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    .team .meta b { display: none; }
+    .btn { min-width: 0; font-size: 16px; padding: 12px; }
+  }
+  /* short screens (laptops, landscape phones): tighten vertical rhythm */
+  @media (max-height: 760px) and (min-width: 861px) {
+    .menu-card { row-gap: 10px; }
+    .row { padding: 5px 0; }
+    .sub { font-size: 14px; }
+  }
   #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 30; background: #050505; font-size: 22px; letter-spacing: 3px; font-weight: 700; }
 
   /* ---------- HUD ---------- */
@@ -112,9 +155,11 @@
 
 <div id="menu" class="hidden">
   <div class="menu-card">
-    <div>
+    <header class="mhead">
       <div class="brand">APEX<span>GP</span></div>
       <div class="sub">Circuit de la Vallée · 3.33 km · Open-wheel simulator</div>
+    </header>
+    <section class="msettings">
       <div class="row"><label>Mode</label><div class="seg" data-opt="mode"><button data-v="race" class="on">Race</button><button data-v="practice">Practice</button></div></div>
       <div class="row"><label>Laps</label><div class="seg" data-opt="laps"><button data-v="3" class="on">3</button><button data-v="5">5</button><button data-v="10">10</button><button data-v="20">20</button></div></div>
       <div class="row"><label>Opponents</label><div class="seg" data-opt="opponents"><button data-v="3">3</button><button data-v="5">5</button><button data-v="9" class="on">9</button></div></div>
@@ -122,31 +167,33 @@
       <div class="row"><label>Start from</label><div class="seg" data-opt="grid"><button data-v="back" class="on">Back</button><button data-v="mid">Middle</button><button data-v="pole">Pole</button></div></div>
       <div class="row"><label>Assists</label><div class="seg multi" data-opt="assists"><button data-v="abs" class="on">ABS</button><button data-v="tc" class="on">TC</button><button data-v="auto" class="on">Auto gears</button><button data-v="steer" class="on">Steer help</button></div></div>
       <div class="row"><label>Graphics</label><div class="seg" data-opt="quality"><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high" class="on">High</button><button data-v="ultra">Ultra</button></div></div>
-      <div style="margin-top:12px"><label style="color:#cdd;font-weight:600;font-size:14px">Team</label>
-        <div class="teams" id="teams"></div>
-        <div class="teamname" id="teamName"></div>
-      </div>
-      <div class="go">
-        <button class="btn" id="startBtn">Start</button>
-        <button class="btn alt" id="vrBtn">Enter VR</button>
-      </div>
+    </section>
+    <section class="mteam">
+      <div class="sechead"><label>Team</label><div class="teamname" id="teamName"></div></div>
+      <div class="teams" id="teams"></div>
+    </section>
+    <div class="go">
+      <button class="btn" id="startBtn">Start</button>
+      <button class="btn alt" id="vrBtn">Enter VR</button>
     </div>
-    <div class="controls">
-      <h4>Gamepad (Xbox / PlayStation)</h4>
+    <details class="mhelp">
+      <summary>Controls <span id="padStatus">No gamepad detected — press any button on your controller</span></summary>
+      <div class="controls">
+      <div><h4>Gamepad (Xbox / PlayStation)</h4>
       <b>Left stick</b> steer · <b>RT/R2</b> throttle · <b>LT/L2</b> brake<br>
       <b>RB / LB</b> gear up / down · <b>A / ✕</b> DRS · <b>B / ○</b> look back<br>
-      <b>Y / △</b> camera · <b>X / □</b> autopilot · <b>View/Share</b> reset car · <b>Menu/Options</b> pause
-      <h4>Keyboard</h4>
+      <b>Y / △</b> camera · <b>X / □</b> autopilot · <b>View/Share</b> reset car · <b>Menu/Options</b> pause</div>
+      <div><h4>Keyboard</h4>
       <span class="kbd">↑</span>/<span class="kbd">W</span> throttle · <span class="kbd">↓</span>/<span class="kbd">S</span> brake · <span class="kbd">←</span><span class="kbd">→</span>/<span class="kbd">A</span><span class="kbd">D</span> steer<br>
       <span class="kbd">E</span>/<span class="kbd">Q</span> gears · <span class="kbd">Space</span> DRS · <span class="kbd">C</span> camera · <span class="kbd">B</span> look back<br>
-      <span class="kbd">R</span> reset · <span class="kbd">O</span> autopilot · <span class="kbd">M</span> mute · <span class="kbd">H</span> hide HUD · <span class="kbd">Esc</span> pause
-      <h4>VR (Quest / PC VR)</h4>
+      <span class="kbd">R</span> reset · <span class="kbd">O</span> autopilot · <span class="kbd">M</span> mute · <span class="kbd">H</span> hide HUD · <span class="kbd">Esc</span> pause</div>
+      <div><h4>VR (Quest / PC VR)</h4>
       <b>Right trigger</b> throttle · <b>Left trigger</b> brake · <b>Stick</b> steer<br>
       <b>A / X</b> gear up / down · <b>Right grip</b> DRS · <b>Left grip</b> autopilot<br>
-      <b>Right stick click</b> recenter view (or <span class="kbd">V</span>). An Xbox controller also works in VR.
-      <div id="padStatus">No gamepad detected — press any button on your controller.</div>
-    <div style="margin-top:14px;font-size:11px;opacity:.55;line-height:1.5">2026 car models by <a href="https://sketchfab.com/Tyler_Dave" target="_blank" style="color:inherit">Tyler_Dave</a> (Sketchfab, CC BY 4.0). Trackside models (CC BY 4.0, Sketchfab): race track pack by alex20010804, TecPro barriers by DylanJade3D, crowd by shahriyarshahrabi, safety car by sohyalebret, F1 garage by xabokhlo. Sky, textures &amp; trees: <a href="https://polyhaven.com" target="_blank" style="color:inherit">Poly Haven</a> (CC0). Team names and logos belong to their owners — private, non-commercial use only.</div>
-    </div>
+      <b>Right stick click</b> recenter view (or <span class="kbd">V</span>). An Xbox controller also works in VR.</div>
+      </div>
+      <div class="credits">2026 car models by <a href="https://sketchfab.com/Tyler_Dave" target="_blank" style="color:inherit">Tyler_Dave</a> (Sketchfab, CC BY 4.0). Trackside models (CC BY 4.0, Sketchfab): race track pack by alex20010804, TecPro barriers by DylanJade3D, crowd by shahriyarshahrabi, safety car by sohyalebret, F1 garage by xabokhlo. Sky, textures &amp; trees: <a href="https://polyhaven.com" target="_blank" style="color:inherit">Poly Haven</a> (CC0). Team names and logos belong to their owners — private, non-commercial use only.</div>
+    </details>
   </div>
 </div>
 

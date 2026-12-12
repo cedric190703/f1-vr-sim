@@ -12,3 +12,5 @@ assets-src/
 # not redistributed here — download them yourself with tools/fetch-cars.mjs and tools/fetch-props.mjs
 public/assets/cars/
 public/assets/props/
+# Official team logos (trademarks) — download them yourself with tools/fetch-logos.mjs
+public/assets/logos/

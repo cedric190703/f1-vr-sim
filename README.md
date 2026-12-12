@@ -38,7 +38,7 @@ npm run dev:vr       # HTTPS on your LAN (needed by the Meta Quest browser for W
 
 The repo ships the code and the CC0 assets (sky, textures, trees). The real 2026 F1 car models and the
 trackside models are free on Sketchfab (CC BY 4.0) but carry team and sponsor trademarks, so they are not
-redistributed here. Without them the game runs with procedural cars and the original scenery. To get them:
+redistributed here. Without them the game runs with procedural cars, the original scenery and team-colour cards in the menu. To get them:
 
 1. Create a free Sketchfab account and copy your API token from https://sketchfab.com/settings/password
 2. Download and optimise (the scripts ask for the token with hidden input and never store it):
@@ -46,6 +46,7 @@ redistributed here. Without them the game runs with procedural cars and the orig
 ```bash
 node tools/fetch-cars.mjs  && node tools/process-cars.mjs    # 9 cars  → public/assets/cars/
 node tools/fetch-props.mjs && node tools/process-props.mjs   # 5 props → public/assets/props/
+node tools/fetch-logos.mjs                                   # 9 team logos → public/assets/logos/ (no token needed)
 ```
 
 For private, non-commercial use only — don't redistribute the downloaded models with their liveries.

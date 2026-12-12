@@ -374,15 +374,36 @@ function recenterVR() {
 const menu = document.getElementById('menu');
 const hudEl = document.getElementById('hud');
 const teamsEl = document.getElementById('teams');
+const teamNameEl = document.getElementById('teamName');
+const showTeamName = t => { teamNameEl.innerHTML = ''; teamNameEl.append(t.name); const n = document.createElement('small'); n.textContent = '#' + t.num; teamNameEl.append(n); };
 TEAMS.forEach((t, i) => {
   const b = document.createElement('button');
-  b.style.background = t.base; b.style.setProperty('--acc', t.accent);
-  b.title = t.name;
-  if (i === settings.team) b.classList.add('on');
-  b.onclick = () => { settings.team = i; [...teamsEl.children].forEach(x => x.classList.remove('on')); b.classList.add('on'); document.getElementById('teamName').textContent = t.name + ' · #' + t.num; saveSettings(); newRace(true); };
+  b.className = 'team' + (i === settings.team ? ' on' : '');
+  b.style.setProperty('--base', t.base); b.style.setProperty('--acc', t.accent);
+  b.title = t.name; b.setAttribute('aria-pressed', i === settings.team);
+  const plate = document.createElement('div'); plate.className = 'plate nologo'; plate.textContent = t.name;
+  const meta = document.createElement('div'); meta.className = 'meta';
+  const nm = document.createElement('span'); nm.textContent = t.name;
+  const num = document.createElement('b'); num.textContent = '#' + t.num;
+  meta.append(nm, num); b.append(plate, meta);
+  b.onclick = () => {
+    settings.team = i;
+    [...teamsEl.children].forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+    showTeamName(t); saveSettings(); newRace(true);
+  };
   teamsEl.appendChild(b);
 });
-document.getElementById('teamName').textContent = TEAMS[settings.team].name + ' · #' + TEAMS[settings.team].num;
+showTeamName(TEAMS[settings.team]);
+// real team logos, if downloaded with tools/fetch-logos.mjs (not in the repo: trademarks)
+const LOGO_BASE = (import.meta.env?.BASE_URL ?? '/') + 'assets/logos/';
+fetch(LOGO_BASE + 'manifest.json').then(r => r.ok ? r.json() : {}).then(m => {
+  TEAMS.forEach((t, i) => {
+    if (!m[t.model]) return;
+    const img = new Image(); img.alt = t.name; img.decoding = 'async';
+    img.onload = () => { const plate = teamsEl.children[i].querySelector('.plate'); plate.className = 'plate'; plate.replaceChildren(img); };
+    img.src = LOGO_BASE + m[t.model];
+  });
+}).catch(() => {});
 document.querySelectorAll('.seg').forEach(seg => {
   const key = seg.dataset.opt;
   const multi = seg.classList.contains('multi');
