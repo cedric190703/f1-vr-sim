@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Apex GP — F1 Simulator</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏁</text></svg>" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Titillium+Web:wght@400;600;700;900&display=swap" rel="stylesheet" />
+<style>
+  :root { --red: #e10600; --panel: rgba(12, 14, 18, 0.72); --line: rgba(255,255,255,0.12); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff; font-family: 'Titillium Web', system-ui, sans-serif; }
+  canvas#c { display: block; width: 100vw; height: 100vh; }
+  .hidden { display: none !important; }
+
+  /* ---------- menu ---------- */
+  #menu { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(1200px 600px at 70% 20%, rgba(225,6,0,0.25), transparent 60%), linear-gradient(180deg, rgba(0,0,0,0.55), rgba(0,0,0,0.85)); z-index: 20; backdrop-filter: blur(3px); }
+  .menu-card { width: min(980px, 94vw); max-height: 92vh; overflow: auto; display: grid; grid-template-columns: 1.1fr 1fr; gap: 28px; padding: 34px; background: rgba(10,11,14,0.86); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 30px 80px rgba(0,0,0,0.6); }
+  @media (max-width: 760px) { .menu-card { grid-template-columns: 1fr; padding: 20px; } }
+  .brand { font-weight: 900; font-size: 54px; line-height: 0.95; letter-spacing: -1px; font-style: italic; }
+  .brand span { color: var(--red); }
+  .sub { color: #aab; margin: 8px 0 22px; font-size: 15px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .row label { color: #cdd; font-weight: 600; letter-spacing: 0.3px; }
+  .seg { display: flex; background: #16181d; border-radius: 8px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+  .seg button { background: transparent; color: #aab; border: 0; padding: 6px 11px; border-radius: 6px; font: 600 13px 'Titillium Web'; cursor: pointer; }
+  .seg button.on { background: var(--red); color: #fff; }
+  .teams { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 10px 0 4px; }
+  .teams button { height: 40px; border-radius: 8px; border: 2px solid transparent; cursor: pointer; position: relative; overflow: hidden; }
+  .teams button.on { border-color: #fff; box-shadow: 0 0 0 2px var(--red); }
+  .teams button::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 9px; background: var(--acc); }
+  .teamname { font-size: 13px; color: #aab; min-height: 20px; }
+  .go { margin-top: 18px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .btn { flex: 1; min-width: 160px; padding: 14px 18px; font: 900 18px 'Titillium Web'; letter-spacing: 1px; text-transform: uppercase; color: #fff; background: var(--red); border: 0; border-radius: 10px; cursor: pointer; transition: transform .1s, filter .1s; }
+  .btn:hover { filter: brightness(1.15); transform: translateY(-1px); }
+  .btn.alt { background: #22252c; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .controls { font-size: 13px; color: #aab; line-height: 1.7; }
+  .controls b { color: #fff; font-weight: 600; }
+  .controls h4 { margin: 14px 0 4px; color: #fff; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; }
+  .kbd { display: inline-block; background: #22252c; border: 1px solid #333; border-bottom-width: 2px; border-radius: 4px; padding: 0 6px; font-size: 12px; color: #fff; }
+  #padStatus { margin-top: 12px; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: #16181d; color: #aab; }
+  #padStatus.ok { color: #6f6; }
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 30; background: #050505; font-size: 22px; letter-spacing: 3px; font-weight: 700; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(6px); }
+  #dash { position: absolute; right: 18px; bottom: 18px; padding: 10px 16px 12px; display: grid; grid-template-columns: auto 90px auto; align-items: center; gap: 14px; min-width: 330px; }
+  @media (max-width: 760px) { #dash { transform: scale(0.8); transform-origin: bottom right; } #tower { display: none !important; } }
+  #leds { grid-column: 1 / 4; display: flex; gap: 5px; justify-content: center; }
+  #leds i { width: 12px; height: 12px; border-radius: 50%; background: #1d2026; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06); }
+  #leds i.g { background: #18e05a; box-shadow: 0 0 10px #18e05a; }
+  #leds i.r { background: #ff2a2a; box-shadow: 0 0 10px #ff2a2a; }
+  #leds i.v { background: #b44cff; box-shadow: 0 0 10px #b44cff; }
+  #leds i.b { background: #3aa0ff; box-shadow: 0 0 12px #3aa0ff; }
+  .spd { text-align: right; }
+  #speed { font-size: 44px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+  .unit { font-size: 12px; color: #9aa; letter-spacing: 2px; }
+  #gear { font-size: 66px; font-weight: 900; text-align: center; line-height: 0.9; }
+  .pedals { display: flex; gap: 6px; height: 56px; align-items: flex-end; }
+  .pedal { width: 12px; height: 56px; background: #1d2026; border-radius: 3px; position: relative; overflow: hidden; }
+  .pedal i { position: absolute; left: 0; right: 0; bottom: 0; }
+  #thr { background: #18e05a; } #brk { background: #ff2a2a; }
+  .rpm { grid-column: 1 / 4; height: 4px; background: #1d2026; border-radius: 2px; overflow: hidden; }
+  #rpmbar { height: 100%; background: linear-gradient(90deg, #fff, #ffd000 70%, #ff2a2a); }
+  #drs { padding: 2px 10px; border-radius: 5px; font-weight: 900; font-size: 14px; background: #1d2026; color: #555; letter-spacing: 1px; }
+  #drs.avail { background: #ffd000; color: #000; }
+  #drs.open { background: #18e05a; color: #000; }
+  .dashside { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; font-size: 12px; color: #aab; }
+  #gforce { font-weight: 700; color: #fff; font-size: 15px; }
+
+  #timing { position: absolute; top: 18px; left: 18px; padding: 12px 16px; min-width: 230px; }
+  #pos { font-size: 40px; font-weight: 900; font-style: italic; }
+  #posTotal { font-size: 18px; color: #9aa; font-weight: 700; }
+  #lap { font-size: 15px; font-weight: 700; letter-spacing: 1px; color: #ddd; }
+  .tline { display: flex; justify-content: space-between; gap: 14px; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .tline span:first-child { color: #9aa; font-size: 12px; letter-spacing: 1px; }
+  #curLap { font-size: 20px; font-weight: 700; }
+  #bestLap { color: #c77dff; font-weight: 700; }
+  #gap { font-size: 13px; color: #ffd000; min-height: 18px; margin-top: 4px; }
+  #tower { position: absolute; top: 236px; left: 18px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+  #tower div { display: flex; align-items: center; gap: 8px; background: rgba(12,14,18,0.7); padding: 2px 10px 2px 6px; border-radius: 4px; min-width: 150px; }
+  #tower div b { width: 18px; text-align: right; }
+  #tower div i { width: 4px; height: 14px; display: inline-block; }
+  #tower div.me { background: rgba(225,6,0,0.75); }
+  #map { position: absolute; top: 18px; right: 18px; width: 240px; height: 150px; }
+  #info { position: absolute; right: 18px; top: 178px; text-align: right; font-size: 12px; color: #aab; }
+  #assist { color: #ffd000; }
+  #msg { position: absolute; top: 28%; left: 50%; transform: translate(-50%, -50%) scale(0.9); font-size: 44px; font-weight: 900; font-style: italic; letter-spacing: 1px; opacity: 0; transition: opacity .25s, transform .25s; text-shadow: 0 4px 30px rgba(0,0,0,0.8); white-space: nowrap; }
+  #msg.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #msg.purple { color: #c77dff; } #msg.green { color: #18e05a; } #msg.red { color: #ff3b3b; }
+  #startLights { position: absolute; top: 12%; left: 50%; transform: translateX(-50%); display: flex; gap: 14px; padding: 14px 18px; background: rgba(10,10,10,0.85); border-radius: 12px; }
+  #startLights div { width: 46px; height: 46px; border-radius: 50%; background: #2a0000; box-shadow: inset 0 0 0 3px #111; }
+  #startLights div.on { background: radial-gradient(circle at 40% 35%, #ff8080, #ff0000 45%, #900 100%); box-shadow: 0 0 30px #ff0000; }
+  #hint { position: absolute; bottom: 8px; left: 14px; font-size: 11px; color: rgba(255,255,255,0.45); }
+
+  #pause, #results { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.6); z-index: 25; backdrop-filter: blur(4px); }
+  .pcard { background: rgba(10,11,14,0.94); border: 1px solid var(--line); border-radius: 14px; padding: 28px; min-width: 320px; display: flex; flex-direction: column; gap: 10px; }
+  .pcard h2 { margin: 0 0 8px; font-style: italic; font-weight: 900; font-size: 32px; }
+  table { border-collapse: collapse; font-size: 15px; min-width: min(640px, 90vw); }
+  td { padding: 6px 12px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  td i { display: inline-block; width: 4px; height: 14px; margin-right: 8px; vertical-align: middle; }
+  tr.me td { background: rgba(225,6,0,0.35); }
+  #vrBtn.unsupported { background: #22252c; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="loading"><div><div id="loadText">LOADING SCANNED ASSETS…</div><div style="margin-top:14px;height:4px;background:#222;width:320px"><div id="loadBar" style="height:4px;width:0;background:#e10600;transition:width .2s"></div></div></div></div>
+
+<div id="menu" class="hidden">
+  <div class="menu-card">
+    <div>
+      <div class="brand">APEX<span>GP</span></div>
+      <div class="sub">Circuit de la Vallée · 3.33 km · Open-wheel simulator</div>
+      <div class="row"><label>Mode</label><div class="seg" data-opt="mode"><button data-v="race" class="on">Race</button><button data-v="practice">Practice</button></div></div>
+      <div class="row"><label>Laps</label><div class="seg" data-opt="laps"><button data-v="3" class="on">3</button><button data-v="5">5</button><button data-v="10">10</button><button data-v="20">20</button></div></div>
+      <div class="row"><label>Opponents</label><div class="seg" data-opt="opponents"><button data-v="3">3</button><button data-v="5">5</button><button data-v="9" class="on">9</button></div></div>
+      <div class="row"><label>AI level</label><div class="seg" data-opt="aiSkill"><button data-v="0.9">Easy</button><button data-v="0.945" class="on">Medium</button><button data-v="0.975">Hard</button><button data-v="0.995">Alien</button></div></div>
+      <div class="row"><label>Start from</label><div class="seg" data-opt="grid"><button data-v="back" class="on">Back</button><button data-v="mid">Middle</button><button data-v="pole">Pole</button></div></div>
+      <div class="row"><label>Assists</label><div class="seg multi" data-opt="assists"><button data-v="abs" class="on">ABS</button><button data-v="tc" class="on">TC</button><button data-v="auto" class="on">Auto gears</button><button data-v="steer" class="on">Steer help</button></div></div>
+      <div class="row"><label>Graphics</label><div class="seg" data-opt="quality"><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high" class="on">High</button><button data-v="ultra">Ultra</button></div></div>
+      <div style="margin-top:12px"><label style="color:#cdd;font-weight:600;font-size:14px">Team</label>
+        <div class="teams" id="teams"></div>
+        <div class="teamname" id="teamName"></div>
+      </div>
+      <div class="go">
+        <button class="btn" id="startBtn">Start</button>
+        <button class="btn alt" id="vrBtn">Enter VR</button>
+      </div>
+    </div>
+    <div class="controls">
+      <h4>Gamepad (Xbox / PlayStation)</h4>
+      <b>Left stick</b> steer · <b>RT/R2</b> throttle · <b>LT/L2</b> brake<br>
+      <b>RB / LB</b> gear up / down · <b>A / ✕</b> DRS · <b>B / ○</b> look back<br>
+      <b>Y / △</b> camera · <b>X / □</b> autopilot · <b>View/Share</b> reset car · <b>Menu/Options</b> pause
+      <h4>Keyboard</h4>
+      <span class="kbd">↑</span>/<span class="kbd">W</span> throttle · <span class="kbd">↓</span>/<span class="kbd">S</span> brake · <span class="kbd">←</span><span class="kbd">→</span>/<span class="kbd">A</span><span class="kbd">D</span> steer<br>
+      <span class="kbd">E</span>/<span class="kbd">Q</span> gears · <span class="kbd">Space</span> DRS · <span class="kbd">C</span> camera · <span class="kbd">B</span> look back<br>
+      <span class="kbd">R</span> reset · <span class="kbd">O</span> autopilot · <span class="kbd">M</span> mute · <span class="kbd">H</span> hide HUD · <span class="kbd">Esc</span> pause
+      <h4>VR (Quest / PC VR)</h4>
+      <b>Right trigger</b> throttle · <b>Left trigger</b> brake · <b>Stick</b> steer<br>
+      <b>A / X</b> gear up / down · <b>Right grip</b> DRS · <b>Left grip</b> autopilot<br>
+      <b>Right stick click</b> recenter view (or <span class="kbd">V</span>). An Xbox controller also works in VR.
+      <div id="padStatus">No gamepad detected — press any button on your controller.</div>
+    <div style="margin-top:14px;font-size:11px;opacity:.55;line-height:1.5">2026 car models by <a href="https://sketchfab.com/Tyler_Dave" target="_blank" style="color:inherit">Tyler_Dave</a> (Sketchfab, CC BY 4.0). Trackside models (CC BY 4.0, Sketchfab): race track pack by alex20010804, TecPro barriers by DylanJade3D, crowd by shahriyarshahrabi, safety car by sohyalebret, F1 garage by xabokhlo. Sky, textures &amp; trees: <a href="https://polyhaven.com" target="_blank" style="color:inherit">Poly Haven</a> (CC0). Team names and logos belong to their owners — private, non-commercial use only.</div>
+    </div>
+  </div>
+</div>
+
+<div id="hud" class="hidden">
+  <div id="timing" class="panel">
+    <div><span id="pos">P1</span><span id="posTotal">/10</span></div>
+    <div id="lap">LAP 1/3</div>
+    <div class="tline"><span>CURRENT</span><span id="curLap">0:00.000</span></div>
+    <div class="tline"><span>LAST</span><span id="lastLap">--:--.---</span></div>
+    <div class="tline"><span>BEST</span><span id="bestLap">--:--.---</span></div>
+    <div id="gap"></div>
+  </div>
+  <div id="tower"></div>
+  <canvas id="map" width="480" height="300" class="panel"></canvas>
+  <div id="info"><div id="assist"></div><div id="input"></div></div>
+  <div id="dash" class="panel">
+    <div id="leds"></div>
+    <div class="spd"><div id="speed">0</div><div class="unit">KM/H</div></div>
+    <div id="gear">N</div>
+    <div class="dashside"><div id="drs">DRS</div><div id="gforce">0.0G</div><div class="pedals"><div class="pedal"><i id="brk"></i></div><div class="pedal"><i id="thr"></i></div></div></div>
+    <div class="rpm"><div id="rpmbar"></div></div>
+  </div>
+  <div id="startLights"><div></div><div></div><div></div><div></div><div></div></div>
+  <div id="msg"></div>
+  <div id="hint">C / 1–6: camera · Esc: pause</div>
+</div>
+
+<div id="pause"><div class="pcard"><h2>PAUSED</h2>
+  <button class="btn" id="resumeBtn">Resume</button>
+  <button class="btn alt" id="restartBtn">Restart</button>
+  <button class="btn alt" id="quitBtn">Main menu</button>
+</div></div>
+
+<div id="results"><div class="pcard"><h2>CLASSIFICATION</h2>
+  <table><thead><tr><td>Pos</td><td>Driver</td><td>Team</td><td>Time</td><td>Best lap</td></tr></thead><tbody></tbody></table>
+  <button class="btn">Continue</button>
+</div></div>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

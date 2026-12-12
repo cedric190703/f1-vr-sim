@@ -1,0 +1,27 @@
+<!doctype html><html><body style="margin:0"><script type="module">
+import * as THREE from 'three';
+import { loadAssets, ASSETS } from '/src/assets.js';
+import { makeImpostorMaterials, impostorGeometry } from '/src/impostor.js';
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); document.body.appendChild(r.domElement);
+r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = +(new URLSearchParams(location.search).get('exp') || 0.55);
+r.shadowMap.enabled = true;
+await loadAssets(r, { aniso: 8, skyRes: '1k' });
+const scene = new THREE.Scene(); scene.background = ASSETS.hdri;
+const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromEquirectangular(ASSETS.hdriLow).texture;
+const sun = new THREE.DirectionalLight(0xfff4e6, 3.2); sun.position.copy(ASSETS.sunDir).multiplyScalar(50); sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30 }); scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0x557733 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const sps = Object.values(ASSETS.trees);
+sps.forEach((sp, j) => {
+  const { mat, depth } = makeImpostorMaterials(sp);
+  const m = new THREE.InstancedMesh(impostorGeometry(), mat, 5); m.customDepthMaterial = depth; m.castShadow = true;
+  for (let i = 0; i < 5; i++) { const s = sp.size * 2.2; m.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(i * 9 - 18, 0, j * 12 - 6), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0), i), new THREE.Vector3(s, s, s))); }
+  scene.add(m);
+});
+const ref = new THREE.Mesh(new THREE.SphereGeometry(1.5), new THREE.MeshStandardMaterial({ color: 0x55aa33 })); ref.position.set(0, 1.5, 14); scene.add(ref);
+const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 2000);
+const a = +(new URLSearchParams(location.search).get('a') || 0);
+cam.position.set(Math.sin(a) * 40, 4, Math.cos(a) * 40); cam.lookAt(0, 5, 0);
+console.log('sun', ASSETS.sunDir.toArray().map(v => v.toFixed(2)).join(','), 'horizon', ASSETS.horizon.toArray().map(v => v.toFixed(2)).join(','), 'peak', ASSETS.sunPeak);
+r.setAnimationLoop(() => r.render(scene, cam));
+</script></body></html>

@@ -1,0 +1,216 @@
+// Race control: grid, start lights, laps, positions, DRS, slipstream, classification.
+import { CarPhysics, collideCars } from './physics.js';
+import { AIDriver } from './ai.js';
+import { buildCar, syncCar, TEAMS } from './car.js';
+
+const DRIVER_NAMES = ['YOU', 'M. Laurent', 'K. Varga', 'D. Okafor', 'S. Lindqvist', 'R. Moreau', 'T. Brandt', 'L. Ferraz', 'J. Novak', 'A. Haddad'];
+
+export class Race {
+  constructor(scene, track, opts) {
+    this.scene = scene; this.track = track;
+    this.opts = opts;
+    this.cars = [];
+    this.state = 'grid';
+    this.time = 0; this.raceTime = 0;
+    this.lightsOn = 0; this.lightsTimer = 0; this.holdTime = 0;
+    this.events = [];
+    this.finishOrder = [];
+    const nAI = opts.mode === 'practice' ? opts.practiceAI : opts.opponents;
+    const total = 1 + nAI;
+    const gridSlot = opts.mode === 'practice' ? 0 : Math.min(total - 1, opts.gridPos ?? (total - 1));
+    // assign grid slots: player at gridSlot, AI fill the rest by skill (faster first)
+    const skills = [];
+    for (let i = 0; i < nAI; i++) skills.push(opts.aiSkill - i * 0.006 + (Math.random() - 0.5) * 0.008);
+    skills.sort((a, b) => b - a);
+    let ai = 0;
+    for (let slot = 0; slot < total; slot++) {
+      const isPlayer = slot === gridSlot;
+      const teamIdx = isPlayer ? opts.playerTeam : (ai + 1 + (ai + 1 >= opts.playerTeam + 1 ? 0 : 0)) % TEAMS.length;
+      const team = TEAMS[isPlayer ? opts.playerTeam : this.pickTeam(ai, opts.playerTeam)];
+      void teamIdx;
+      const phys = new CarPhysics(track, { autoGear: isPlayer ? opts.autoGear : true, abs: isPlayer ? opts.abs : true, tc: isPlayer ? opts.tc : true, steerAssist: isPlayer ? opts.steerAssist : false });
+      if (opts.mode === 'practice' && !isPlayer) phys.place(track.startS - 400 - ai * 300, track.gridD(ai));
+      else phys.place(track.gridS(slot), track.gridD(slot));
+      const model = buildCar(team, { player: isPlayer, compound: ['soft', 'medium', 'hard'][(slot * 7) % 3] });
+      scene.add(model.root);
+      const car = {
+        phys, model, team, isPlayer,
+        name: isPlayer ? 'YOU' : DRIVER_NAMES[1 + (ai % 9)],
+        ai: isPlayer ? null : new AIDriver(phys, track, skills[ai], ai + 1),
+        lap: 0, lapStart: 0, lastLap: 0, bestLap: 0, progress: 0, finished: false, finishTime: 0,
+        prevS: phys.q.s, sector: 0, lapValid: true, drsEligible: false, gapAhead: 0,
+      };
+      if (isPlayer) { this.player = car; car.autopilot = new AIDriver(phys, track, 0.99, 99); phys.steerAssist = opts.steerAssist; phys.abs = opts.abs; phys.tc = opts.tc; phys.autoGear = opts.autoGear; }
+      if (!isPlayer) ai++;
+      car.startS = phys.q.s;
+      // grid cars begin behind the line: lap counter starts at 0 and becomes 1 when crossing
+      car.lap = opts.mode === 'practice' ? 0 : 0;
+      this.cars.push(car);
+    }
+    this.totalLaps = opts.laps;
+    if (opts.mode === 'practice') { this.state = 'racing'; this.cars.forEach(c => { c.lap = 0; }); }
+    // DRS zones (s ranges) and detection points
+    const L = track.length;
+    this.drsZones = [
+      { from: 3260, to: 740, detect: 3080 },
+      { from: 1440, to: 1770, detect: 1300 },
+    ].map(z => ({ from: z.from % L, to: z.to % L, detect: z.detect % L }));
+  }
+
+  pickTeam(ai, playerTeam) {
+    let idx = ai; if (idx >= playerTeam) idx++;
+    return idx % TEAMS.length;
+  }
+
+  inZone(s, z) { return z.from < z.to ? (s >= z.from && s <= z.to) : (s >= z.from || s <= z.to); }
+
+  update(dt, playerInput) {
+    const tr = this.track, L = tr.length;
+    this.time += dt;
+    // ---- start sequence ----
+    if (this.state === 'grid') {
+      this.lightsTimer += dt;
+      if (this.lightsTimer > 2 && this.lightsOn < 5 && this.lightsTimer > 2 + this.lightsOn) {
+        this.lightsOn++; this.events.push({ type: 'light', n: this.lightsOn });
+        if (this.lightsOn === 5) this.holdTime = 0.6 + Math.random() * 2.2;
+      }
+      if (this.lightsOn === 5) {
+        this.holdTime -= dt;
+        if (this.holdTime <= 0) { this.state = 'racing'; this.lightsOn = 0; this.raceTime = 0; this.events.push({ type: 'go' }); this.cars.forEach(c => { c.lapStart = 0; }); }
+      }
+    }
+    const racing = this.state === 'racing' || this.state === 'finished';
+    if (racing) this.raceTime += dt;
+
+    // ---- positions / gaps (for AI + DRS + slipstream) ----
+    const order = [...this.cars].sort((a, b) => b.progress - a.progress);
+    order.forEach((c, i) => { c.pos = i + 1; });
+    this.order = order;
+
+    // ---- drive ----
+    for (const c of this.cars) {
+      const p = c.phys;
+      if (c.isPlayer) {
+        if (c.autopilotOn || (c.finished && this.opts.mode === 'race')) {
+          p.steerAssist = false; p.tc = true; p.abs = true;
+          c.autopilot.update(dt, this.cars.map(x => x.phys), racing);
+        } else {
+          p.steerAssist = this.opts.steerAssist; p.tc = this.opts.tc; p.abs = this.opts.abs;
+          p.steer = playerInput.steer; p.throttle = playerInput.throttle; p.brake = playerInput.brake;
+          // DRS: open on request inside an enabled zone; closes on braking
+          const z = this.drsZones.find(z => this.inZone(p.q.s, z));
+          const allowed = z && (this.opts.mode === 'practice' || c.drsEligible) && (this.state === 'racing') && c.lap >= 2 || (z && this.opts.mode === 'practice');
+          p.drsAvailable = !!allowed;
+          if (!allowed || p.brake > 0.1) p.drsOpen = false;
+          else if (playerInput.drsPressed) p.drsOpen = true;
+        }
+      } else {
+        const z = this.drsZones.find(z => this.inZone(p.q.s, z));
+        p.drsAvailable = !!z && (c.drsEligible && c.lap >= 2);
+        c.ai.update(dt, this.cars.map(x => x.phys), racing);
+        if (!p.drsAvailable) p.drsOpen = false;
+      }
+      if (!racing) {
+        // hold on the grid (allow revving)
+        p.brake = 1;
+        p.u = 0; p.v = 0; p.r = 0;
+      }
+    }
+    return racing;
+  }
+
+  // physics step for all cars (called at fixed rate)
+  physicsStep(h) {
+    const racing = this.state !== 'grid';
+    for (const c of this.cars) {
+      const p = c.phys;
+      if (!racing) { p.rpm += ((4000 + p.throttle * 7000) - p.rpm) * Math.min(1, h * 8); continue; }
+      p.step(h);
+    }
+    collideCars(this.cars.map(c => c.phys));
+  }
+
+  // per-frame bookkeeping after physics
+  post(dt) {
+    const tr = this.track, L = tr.length;
+    const cars = this.cars;
+    // slipstream & dirty air
+    for (const c of cars) {
+      const p = c.phys;
+      let best = 1e9, bestCar = null;
+      for (const o of cars) {
+        if (o === c) continue;
+        let gap = o.phys.q.s - p.q.s; if (gap < -L / 2) gap += L; if (gap > L / 2) gap -= L;
+        if (gap > 0 && gap < best && Math.abs(o.phys.q.d - p.q.d) < 2.2) { best = gap; bestCar = o; }
+      }
+      p.draft = best < 45 ? (1 - best / 45) * Math.min(1, p.u / 50) : 0;
+      p.dirty = best < 25 ? (1 - best / 25) * Math.min(1, Math.abs(tr.k[p.q.i]) * 120) : 0;
+      void bestCar;
+    }
+    // laps
+    for (const c of cars) {
+      const s = c.phys.q.s;
+      const st = tr.startS;
+      const prevRel = (c.prevS - st + L) % L, rel = (s - st + L) % L;
+      if (prevRel > L * 0.8 && rel < L * 0.2) {
+        // crossed the line forward
+        if (this.state !== 'grid') {
+          if (c.lap >= 1) {
+            const lt = this.raceTime - c.lapStart;
+            c.lastLap = lt;
+            if (!c.bestLap || lt < c.bestLap) { c.bestLap = lt; if (c.isPlayer) this.events.push({ type: 'bestlap', t: lt }); }
+            if (!this.bestLapOverall || lt < this.bestLapOverall.t) this.bestLapOverall = { t: lt, name: c.name };
+            if (c.isPlayer) this.events.push({ type: 'lap', t: lt });
+          }
+          c.lap++;
+          c.lapStart = this.raceTime;
+          if (this.opts.mode === 'race' && c.lap > this.totalLaps && !c.finished) {
+            c.finished = true; c.finishTime = this.raceTime; this.finishOrder.push(c);
+            if (c.isPlayer) { this.state = 'finished'; this.events.push({ type: 'finish', pos: this.finishOrder.length }); }
+            else if (this.finishOrder.length === 1) this.events.push({ type: 'leaderFinished', name: c.name });
+          }
+          if (c.isPlayer && this.opts.mode === 'race' && c.lap === this.totalLaps) this.events.push({ type: 'finalLap' });
+        }
+      } else if (prevRel < L * 0.2 && rel > L * 0.8) {
+        // went backwards over the line
+        c.lap = Math.max(0, c.lap - 1);
+      }
+      // DRS detection
+      for (const z of this.drsZones) {
+        const pd = (c.prevS - z.detect + L) % L, cd = (s - z.detect + L) % L;
+        if (pd > L * 0.9 && cd < L * 0.1) {
+          // gap to car ahead in seconds
+          const ahead = this.carAhead(c);
+          c.drsEligible = !!ahead && ahead.gapS < 1.0;
+        }
+      }
+      c.prevS = s;
+      // progress (finished cars keep their order)
+      const relS = (s - st + L) % L;
+      c.progress = c.finished ? 1e6 - this.finishOrder.indexOf(c) * 1000 : (c.lap - 1) * L + relS;
+    }
+  }
+
+  carAhead(c) {
+    let best = null, bp = Infinity;
+    for (const o of this.cars) {
+      if (o === c) continue;
+      const d = o.progress - c.progress;
+      if (d > 0 && d < bp) { bp = d; best = o; }
+    }
+    if (!best) return null;
+    return { car: best, gapM: bp, gapS: bp / Math.max(10, c.phys.u) };
+  }
+
+  sync(dt) { for (const c of this.cars) syncCar(c.model, c.phys, dt); }
+
+  resetPlayer() {
+    const p = this.player.phys, tr = this.track;
+    const s = p.q.s;
+    p.place(s + 5, tr.line[tr.idx(Math.round((s + 5) / tr.ds))]);
+    p.gear = 1;
+    this.player.prevS = p.q.s;
+  }
+
+  dispose() { for (const c of this.cars) this.scene.remove(c.model.root); }
+}

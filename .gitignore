@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+.env*
+.claude/settings.local.json
+
+# raw downloads (large, third-party)
+assets-src/
+
+# Real F1 car models and trackside models (Sketchfab, CC BY 4.0, carry team/sponsor trademarks):
+# not redistributed here — download them yourself with tools/fetch-cars.mjs and tools/fetch-props.mjs
+public/assets/cars/
+public/assets/props/

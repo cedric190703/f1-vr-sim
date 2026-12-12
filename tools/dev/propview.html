@@ -1,0 +1,30 @@
+<!doctype html><html><body style="margin:0"><script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { loadAssets, ASSETS } from '/src/assets.js';
+const q = new URLSearchParams(location.search);
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); document.body.appendChild(r.domElement);
+r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 0.62; r.shadowMap.enabled = true;
+await loadAssets(r, { aniso: 8, skyRes: '1k' });
+const scene = new THREE.Scene(); scene.background = ASSETS.hdri;
+const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromEquirectangular(ASSETS.hdriLow).texture;
+const sun = new THREE.DirectionalLight(0xfff4e6, 3.2); sun.position.copy(ASSETS.sunDir).multiplyScalar(50); sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30 }); scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0x777770 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const L = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const g = await L.loadAsync('/assets/props/' + (q.get('m') || 'racepack') + '.glb');
+g.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
+scene.add(g.scene);
+const box = new THREE.Box3().setFromObject(g.scene), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
+const cam = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.05, 2000);
+const a = +(q.get('a') || 0.6), d = +(q.get('d') || 1), tx = q.get('t') ? q.get('t').split(',').map(Number) : null;
+const tgt = tx ? new THREE.Vector3(...tx) : c;
+const R = (tx ? 4 : Math.max(sz.x, sz.z) * 0.9) * d;
+cam.position.set(tgt.x + Math.sin(a) * R, tgt.y + R * 0.35, tgt.z + Math.cos(a) * R); cam.lookAt(tgt);
+let mixer = null;
+if (g.animations.length) { mixer = new THREE.AnimationMixer(g.scene); mixer.clipAction(g.animations[0]).play(); console.log('anim', g.animations[0].name, g.animations[0].duration); }
+const clk = new THREE.Clock();
+r.setAnimationLoop(() => { if (mixer) mixer.update(clk.getDelta()); r.render(scene, cam); });
+window.__ready = true;
+</script></body></html>
