@@ -41,7 +41,13 @@ export class AIDriver {
     } else if (!ahead || aheadGap > 40) {
       this.targetOffset *= 0.995;
     }
-    this.offset += (this.targetOffset - this.offset) * Math.min(1, dt * 0.8);
+    // heading for the pit lane: keep to the right through the last corner
+    let pitting = false;
+    if (this.wantPit && tr.pit) {
+      const r = tr.relS(s);
+      if (r > tr.pit.entry - 320 && r < tr.pit.entry + 10) { pitting = true; this.targetOffset = (tr.half - 1.6) - tr.line[q.i]; }
+    }
+    this.offset += (this.targetOffset - this.offset) * Math.min(1, dt * (pitting ? 1.6 : 0.8));
 
     // ---- steering (pure pursuit) ----
     const look = 7 + u * 0.42;
@@ -63,14 +69,15 @@ export class AIDriver {
     // ---- speed control ----
     const ai = tr.idx(Math.round((s + 2 + u * 0.12) / tr.ds));
     const wobble = 1 + 0.01 * Math.sin(this.time * 0.37 + this.phase);
-    let target = tr.lineSpeed[ai] * this.skill * wobble;
+    const grip = Math.sqrt(car.gripScale || 1); // worn / cold tyres: corner a bit slower
+    let target = tr.lineSpeed[ai] * this.skill * wobble * grip;
     if (Math.abs(this.offset) > 1.5) target *= 0.985; // off-line is slower
     if (ahead && aheadGap < 12 && Math.abs(this.offset - this.targetOffset) > 0.8) target = Math.min(target, ahead.u - 0.5);
     if (car.offTrack) target = Math.min(target, 45);
     // look ahead for the tightest braking requirement
-    const dec = 26 + 0.0042 * u * u; // achievable decel (m/s2) grows with downforce
+    const dec = (26 + 0.0042 * u * u) * grip * grip; // achievable decel (m/s2) grows with downforce
     for (let x = 10; x < 220; x += 10) {
-      const vi = tr.lineSpeed[tr.idx(Math.round((s + x) / tr.ds))] * this.skill;
+      const vi = tr.lineSpeed[tr.idx(Math.round((s + x) / tr.ds))] * this.skill * grip;
       const allowed = Math.sqrt(vi * vi + 2 * dec * 0.85 * x);
       if (allowed < target) target = allowed;
     }

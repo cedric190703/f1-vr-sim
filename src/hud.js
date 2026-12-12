@@ -1,5 +1,8 @@
 // DOM HUD + steering wheel display + track map.
 import { CAR } from './physics.js';
+import { COMPOUNDS } from './pitlane.js';
+
+const tyreChip = c => `<span class="tyre" style="--tc:${COMPOUNDS[c].color}">${COMPOUNDS[c].letter}</span>`;
 
 export function fmtTime(t) {
   if (!t || !isFinite(t)) return '--:--.---';
@@ -85,13 +88,20 @@ export class HUD {
     const g = Math.hypot(p.ax, p.ay) / 9.81;
     this.$('gforce').textContent = g.toFixed(1) + 'G';
     this.$('input').textContent = inputSource;
+    // tyres and pit stop status
+    const ty = pc.tyre;
+    const need = race.opts.mode === 'race' && pc.used.size < 2 && !pc.finished ? '<span class="need">STOP DUE</span>' : '';
+    const tyreHtml = `${tyreChip(ty.compound)}${Math.max(0, Math.round((1 - ty.wear) * 100))}%${need}`;
+    if (tyreHtml !== this.lastTyre) { this.$('tyre').innerHTML = tyreHtml; this.lastTyre = tyreHtml; }
+    this.$('pitinfo').textContent = pc.pit ? 'PIT LANE' : pc.boxRequest ? `BOX THIS LAP · ${pc.boxRequest.toUpperCase()}` : '';
+    this.$('pitlim').className = pc.pit && pc.pit.phase !== 'service' ? 'on' : '';
     this.$('assist').textContent = (pc.autopilotOn ? 'AUTOPILOT  ' : '') + [p.abs && 'ABS', p.tc && 'TC', p.autoGear && 'AUTO'].filter(Boolean).join(' ');
     // gap
     const ahead = race.carAhead(pc);
     this.$('gap').textContent = race.opts.mode === 'race' && ahead && !ahead.car.finished && !pc.finished && race.state === 'racing' ? `+${ahead.gapS.toFixed(1)}s to ${ahead.car.name}` : '';
     // standings tower
     if (race.opts.mode === 'race') {
-      const rows = race.order.map((c, i) => `<div class="${c.isPlayer ? 'me' : ''}"><b>${i + 1}</b><i style="background:${c.team.base}"></i>${c.name}</div>`).join('');
+      const rows = race.order.map((c, i) => `<div class="${c.isPlayer ? 'me' : ''}"><b>${i + 1}</b><i style="background:${c.team.base}"></i>${c.name}${c.pit ? ' <span class="pit">PIT</span>' : ''}${tyreChip(c.tyre.compound)}</div>`).join('');
       if (rows !== this.lastTower) { this.$('tower').innerHTML = rows; this.lastTower = rows; }
     } else this.$('tower').innerHTML = '';
     // map
@@ -151,16 +161,28 @@ export class HUD {
     ctx.fillStyle = p.drsOpen || p.drsAvailable ? '#000' : '#555'; ctx.font = 'bold 15px Arial'; ctx.fillText('DRS', 31, 130);
     // delta to best
     if (pc.lastLap) { ctx.fillStyle = '#9aa'; ctx.font = '13px Arial'; ctx.textAlign = 'right'; ctx.fillText('LAST ' + fmtTime(pc.lastLap), W - 8, 150); }
+    // tyre compound + life, pit limiter / box call
+    const cp = COMPOUNDS[pc.tyre.compound];
+    ctx.strokeStyle = cp.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(18, 151, 7, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 9px Arial'; ctx.textAlign = 'center'; ctx.fillText(cp.letter, 18, 152);
+    ctx.textAlign = 'left'; ctx.font = '13px Arial'; ctx.fillStyle = '#9aa'; ctx.fillText(Math.max(0, Math.round((1 - pc.tyre.wear) * 100)) + '%', 30, 152);
+    if (pc.pit || pc.boxRequest) {
+      ctx.fillStyle = pc.pit ? ((performance.now() / 250 | 0) % 2 ? '#3aa0ff' : '#1a4c80') : '#3aa0ff';
+      ctx.fillRect(66, 116, 64, 26);
+      ctx.fillStyle = '#000'; ctx.font = 'bold 15px Arial'; ctx.textAlign = 'center'; ctx.fillText(pc.pit ? 'PIT' : 'BOX', 98, 130);
+    }
     tex.needsUpdate = true;
   }
 
   showResults(race, onClose) {
     const el = this.$('results');
-    const rows = (race.finishOrder.length ? [...race.finishOrder, ...race.order.filter(c => !c.finished)] : race.order);
+    const rows = race.classification();
     const winner = rows[0];
     el.querySelector('tbody').innerHTML = rows.map((c, i) => {
-      const gap = i === 0 ? fmtTime(c.finishTime) : c.finished ? '+' + (c.finishTime - winner.finishTime).toFixed(3) : 'running';
-      return `<tr class="${c.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td><i style="background:${c.team.base}"></i>${c.name}</td><td>${c.team.name}</td><td>${gap}</td><td>${fmtTime(c.bestLap)}</td></tr>`;
+      const total = c.finishTime + c.penalty, wTotal = winner.finishTime + winner.penalty;
+      let gap = i === 0 ? fmtTime(total) : c.finished ? '+' + (total - wTotal).toFixed(3) : 'running';
+      if (c.penalty) gap += ` <small style="color:#ffd000">(+${c.penalty}s, no stop)</small>`;
+      return `<tr class="${c.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td><i style="background:${c.team.base}"></i>${c.name}</td><td>${c.team.name}</td><td>${gap}</td><td>${fmtTime(c.bestLap)}</td><td>${c.stops}</td></tr>`;
     }).join('');
     el.style.display = 'flex';
     el.querySelector('button').onclick = () => { el.style.display = 'none'; onClose(); };

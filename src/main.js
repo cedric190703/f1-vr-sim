@@ -23,6 +23,7 @@ import { loadProps, buildProps } from './props.js';
 import { Track } from './track.js';
 import { buildScenery } from './scenery.js';
 import { Race } from './race.js';
+import { buildPitLane } from './pitlane.js';
 import { HUD, fmtTime } from './hud.js';
 import { Input } from './input.js';
 import { AudioEngine } from './audio.js';
@@ -103,6 +104,7 @@ scene.add(sun, sun.target);
 const track = new Track();
 track.build(scene, Q);
 const scenery = buildScenery(scene, track, Q);
+buildPitLane(scene, track);
 const props = buildProps(scene, track, Q, scenery.group);
 const effects = new Effects(scene);
 
@@ -268,6 +270,14 @@ function updateCamera(dt, lookBack) {
   const cm = mode === 'menu' ? 'menu' : CAM_MODES[camMode];
   const speed = Math.abs(p.u);
   let fov = 62;
+  // outside views cut to a camera on the pit box during the player's stop
+  const cine = (cm === 'chase' || cm === 'chasefar' || cm === 'tv') && race.pits.cinematic(pc);
+  if (cine) {
+    camera.position.copy(cine.pos); camera.lookAt(cine.target);
+    if (Math.abs(camera.fov - 42) > 0.05) { camera.fov = 42; camera.updateProjectionMatrix(); }
+    chaseInit = false;
+    return;
+  }
   if (cm === 'cockpit') {
     // head moves with G-forces + high-speed buffeting
     const tx = THREE.MathUtils.clamp(-p.ay * 0.0019, -0.05, 0.05);
@@ -477,7 +487,15 @@ function handleEvents() {
     if (e.type === 'lap') hud.message('LAP  ' + fmtTime(e.t), 3);
     if (e.type === 'bestlap') setTimeout(() => hud.message('PERSONAL BEST  ' + fmtTime(e.t), 3, 'purple'), 50);
     if (e.type === 'finalLap') setTimeout(() => hud.message('FINAL LAP', 2.5, 'red'), 3100);
-    if (e.type === 'finish') { hud.message(`CHEQUERED FLAG — P${e.pos}`, 5); resultsTimer = 6; }
+    if (e.type === 'finish') { hud.message(`CHEQUERED FLAG — P${e.pos}` + (race.player.penalty ? ` (+${race.player.penalty}s: NO STOP)` : ''), 5); resultsTimer = 6; }
+    if (e.type === 'pitIn' && e.car.isPlayer) hud.message('PIT LANE — LIMITER ON', 2.2, 'blue');
+    if (e.type === 'pitStop' && e.car.isPlayer) { hud.message(`PIT STOP  ${e.t.toFixed(2)}s`, 3, e.t < 2.6 ? 'green' : ''); }
+    if (e.type === 'pitOut' && e.car.isPlayer) hud.message('PIT EXIT', 1.2);
+    if (e.type === 'gun' || e.type === 'jack') {
+      const d = camera.getWorldPosition(tmpV).distanceTo(e.pos);
+      const g = Math.max(0, 1 - d / 70) ** 2;
+      if (e.type === 'gun') audio.gun(g); else audio.clunk(g);
+    }
   }
   race.events.length = 0;
 }
@@ -499,6 +517,12 @@ function frame() {
     if (input.consume('reset')) race.resetPlayer();
     if (input.consume('autopilot')) { pc.autopilotOn = !pc.autopilotOn; hud.message(pc.autopilotOn ? 'AUTOPILOT ON' : 'AUTOPILOT OFF', 1.2); }
     if (input.consume('drsToggle')) drsLatch = true;
+    if (input.consume('box')) {
+      const b = race.cycleBox(pc);
+      if (b.state === 'box') { hud.message(`BOX, BOX — ${b.compound.toUpperCase()}`, 2, 'blue'); audio.beep(660, 0.12, 0.15); }
+      else if (b.state === 'cancel') hud.message('BOX CANCELLED', 1.5);
+      else if (b.state === 'final') hud.message('NO STOP ON THE FINAL LAP', 1.8);
+    }
   } else input.edges.clear();
 
   if (mode === 'race') {
@@ -510,6 +534,8 @@ function frame() {
     if (steps >= 20) acc = 0;
     race.post(dt);
     handleEvents();
+    // live pit stop timer
+    if (pc.pit && pc.pit.phase === 'service') hud.message(pc.pit.t.toFixed(1) + 's', 0.2, 'blue');
     // feedback
     if (p.impact > 3) { audio.impact(p.impact); input.rumble(Math.min(1, p.impact / 15), 0.6, 220); }
     rumbleT -= dt;

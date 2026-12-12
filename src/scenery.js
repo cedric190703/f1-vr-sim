@@ -141,7 +141,7 @@ export function buildScenery(scene, track, quality) {
   }
 
   // ---------- pit building (right side) ----------
-  const pitGeos = [], glassGeos = [], interiorGeos = [], pitLaneGeos = [], frameGeos = [], lightGeos = [], signGeos = [];
+  const pitGeos = [], glassGeos = [], interiorGeos = [], frameGeos = [], lightGeos = [], signGeos = [];
   const pitLen = 320, pitS = S0 - 180;
   const pitD = half + 22; // building front face distance
   let bay = 0;
@@ -167,15 +167,10 @@ export function buildScenery(scene, track, quality) {
       for (let i = 0; i < uv.count; i++) uv.setY(i, (cell + uv.getY(i)) / SIGN_TEAMS.length);
       return b;
     })());
-    const lane = new THREE.PlaneGeometry(17, 16.2); lane.rotateX(-Math.PI / 2); lane.translate(0, -0.02, 0);
-    lane.applyMatrix4(trackMatrix(track, s + 8, half + 5 + 8.5, 0)); pitLaneGeos.push(lane);
   }
   void bay;
   // pit layout for props.js (garages, safety car, cones)
   g.userData.pit = { s0: pitS - pitLen / 2, s1: pitS + pitLen / 2, bays: Math.ceil(pitLen / 16), bayMatrix: s => trackMatrix(track, s, pitD + 10, 0) };
-  const pitLaneMat = scannedMaterial('asphalt_track', { brightness: 1.5, macro: 0.4, macroScale: 0.05 });
-  // uvs for the pit lane planes are 0..1 per plane: scale them up to ~3.5 m tiles
-  pitLaneGeos.forEach(gm => { const uv = gm.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 5, uv.getY(i) * 5); });
   const signTex = (() => {
     const c = document.createElement('canvas'); c.width = 1024; c.height = 96 * SIGN_TEAMS.length;
     const x = c.getContext('2d');
@@ -194,7 +189,6 @@ export function buildScenery(scene, track, quality) {
     mk(interiorGeos, new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.25, metalness: 0.1 }), false),
     mk(lightGeos, new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 6 }), false),
     mk(signGeos, new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.4 }), false),
-    mk(pitLaneGeos, pitLaneMat, false),
   );
   // pit building banner
   const bannerMat = new THREE.MeshStandardMaterial({ map: bannerTexture('CIRCUIT DE LA VALLÉE', '#0b0b0b', '#ffffff', 2048, 128), roughness: 0.6 });
@@ -291,6 +285,7 @@ export function buildScenery(scene, track, quality) {
   for (let s = 100; s < track.length; s += 260) {
     for (const side of [0, 1]) {
       const i = track.idx(Math.round(s / track.ds));
+      if (side === 1 && track.pit && track.relS(s) > track.pit.entry - 30 && track.relS(s) < track.pit.exit + 160) continue; // pit roads
       const d = (track.wall[side][i] + 1.5) * (side ? 1 : -1);
       const b = new THREE.BoxGeometry(2, 2.4, 2); b.translate(0, 1.2, 0); b.applyMatrix4(trackMatrix(track, s, d));
       posts.push(b);

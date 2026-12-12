@@ -2,6 +2,7 @@
 import { CarPhysics, collideCars } from './physics.js';
 import { AIDriver } from './ai.js';
 import { buildCar, syncCar, TEAMS } from './car.js';
+import { PitStops, tyreLife, tyreGrip, pickCompound, COMPOUND_ORDER } from './pitlane.js';
 
 const DRIVER_NAMES = ['YOU', 'M. Laurent', 'K. Varga', 'D. Okafor', 'S. Lindqvist', 'R. Moreau', 'T. Brandt', 'L. Ferraz', 'J. Novak', 'A. Haddad'];
 
@@ -31,7 +32,8 @@ export class Race {
       const phys = new CarPhysics(track, { autoGear: isPlayer ? opts.autoGear : true, abs: isPlayer ? opts.abs : true, tc: isPlayer ? opts.tc : true, steerAssist: isPlayer ? opts.steerAssist : false });
       if (opts.mode === 'practice' && !isPlayer) phys.place(track.startS - 400 - ai * 300, track.gridD(ai));
       else phys.place(track.gridS(slot), track.gridD(slot));
-      const model = buildCar(team, { player: isPlayer, compound: ['soft', 'medium', 'hard'][(slot * 7) % 3] });
+      const compound = isPlayer ? 'medium' : COMPOUND_ORDER[(slot * 7) % 3];
+      const model = buildCar(team, { player: isPlayer, compound });
       scene.add(model.root);
       const car = {
         phys, model, team, isPlayer,
@@ -39,6 +41,7 @@ export class Race {
         ai: isPlayer ? null : new AIDriver(phys, track, skills[ai], ai + 1),
         lap: 0, lapStart: 0, lastLap: 0, bestLap: 0, progress: 0, finished: false, finishTime: 0,
         prevS: phys.q.s, sector: 0, lapValid: true, drsEligible: false, gapAhead: 0,
+        tyre: { compound, wear: 0, warm: 1 }, used: new Set([compound]), stops: 0, penalty: 0, pit: null, boxRequest: null,
       };
       if (isPlayer) { this.player = car; car.autopilot = new AIDriver(phys, track, 0.99, 99); phys.steerAssist = opts.steerAssist; phys.abs = opts.abs; phys.tc = opts.tc; phys.autoGear = opts.autoGear; }
       if (!isPlayer) ai++;
@@ -48,6 +51,15 @@ export class Race {
       this.cars.push(car);
     }
     this.totalLaps = opts.laps;
+    this.pits = new PitStops(scene, track, this, TEAMS);
+    // AI strategy: one stop, timed by the starting compound, onto a compound that lasts to the flag
+    if (opts.mode === 'race') for (const c of this.cars) {
+      if (c.isPlayer) continue;
+      const f = { soft: 0.38, medium: 0.55, hard: 0.68 }[c.tyre.compound];
+      let lap = Math.round(opts.laps * f + (Math.random() - 0.5) * Math.max(1.2, opts.laps * 0.25));
+      lap = Math.max(1, Math.min(opts.laps - 1, Math.floor(tyreLife(c.tyre.compound, opts)), lap));
+      c.strategy = { lap, compound: pickCompound(opts.laps - lap, opts, c.used) };
+    }
     if (opts.mode === 'practice') { this.state = 'racing'; this.cars.forEach(c => { c.lap = 0; }); }
     // DRS zones (s ranges) and detection points
     const L = track.length;
@@ -81,6 +93,14 @@ export class Race {
     }
     const racing = this.state === 'racing' || this.state === 'finished';
     if (racing) this.raceTime += dt;
+    // pit stops: AI calls, then the cars in the pit lane are moved along it
+    if (racing && this.opts.mode === 'race') for (const c of this.cars) {
+      if (c.isPlayer || c.pit || c.boxRequest || c.finished) continue;
+      if (c.stops === 0 && c.strategy && c.lap === c.strategy.lap) c.boxRequest = c.strategy.compound;
+      else if (c.tyre.wear > 1.1 && c.lap < this.totalLaps) c.boxRequest = this.suggestCompound(c);
+    }
+    for (const c of this.cars) { const d = c.ai || c.autopilot; if (d) d.wantPit = !!c.boxRequest; }
+    this.pits.update(dt, racing);
 
     // ---- positions / gaps (for AI + DRS + slipstream) ----
     const order = [...this.cars].sort((a, b) => b.progress - a.progress);
@@ -90,6 +110,7 @@ export class Race {
     // ---- drive ----
     for (const c of this.cars) {
       const p = c.phys;
+      if (c.pit) continue; // driven by the pit stop
       if (c.isPlayer) {
         if (c.autopilotOn || (c.finished && this.opts.mode === 'race')) {
           p.steerAssist = false; p.tc = true; p.abs = true;
@@ -124,10 +145,11 @@ export class Race {
     const racing = this.state !== 'grid';
     for (const c of this.cars) {
       const p = c.phys;
+      if (c.pit) continue;
       if (!racing) { p.rpm += ((4000 + p.throttle * 7000) - p.rpm) * Math.min(1, h * 8); continue; }
       p.step(h);
     }
-    collideCars(this.cars.map(c => c.phys));
+    collideCars(this.cars.filter(c => !c.pit).map(c => c.phys));
   }
 
   // per-frame bookkeeping after physics
@@ -146,6 +168,17 @@ export class Race {
       p.draft = best < 45 ? (1 - best / 45) * Math.min(1, p.u / 50) : 0;
       p.dirty = best < 25 ? (1 - best / 25) * Math.min(1, Math.abs(tr.k[p.q.i]) * 120) : 0;
       void bestCar;
+    }
+    // tyre wear (scaled to the race distance) and warm-up after a stop
+    for (const c of cars) {
+      const p = c.phys, ty = c.tyre;
+      if (this.state !== 'grid' && !c.pit) {
+        const dist = Math.abs(p.u) * dt;
+        const slide = (p.wheels[0].slide + p.wheels[1].slide + p.wheels[2].slide + p.wheels[3].slide) / 4;
+        ty.wear += dist / (tyreLife(ty.compound, this.opts) * L) * (1 + 1.2 * Math.min(1, slide));
+        ty.warm = Math.min(1, ty.warm + dist / 1500 * 0.03);
+      }
+      p.gripScale = tyreGrip(ty);
     }
     // laps
     for (const c of cars) {
@@ -166,6 +199,7 @@ export class Race {
           c.lapStart = this.raceTime;
           if (this.opts.mode === 'race' && c.lap > this.totalLaps && !c.finished) {
             c.finished = true; c.finishTime = this.raceTime; this.finishOrder.push(c);
+            if (c.used.size < 2) c.penalty = 30; // two dry compounds are mandatory
             if (c.isPlayer) { this.state = 'finished'; this.events.push({ type: 'finish', pos: this.finishOrder.length }); }
             else if (this.finishOrder.length === 1) this.events.push({ type: 'leaderFinished', name: c.name });
           }
@@ -204,7 +238,34 @@ export class Race {
 
   sync(dt) { for (const c of this.cars) syncCar(c.model, c.phys, dt); }
 
+  // ---- pit stops ----
+  lapsLeft(c) { return this.opts.mode === 'race' ? Math.max(1, this.totalLaps - Math.max(1, c.lap)) : 5; }
+  suggestCompound(c) {
+    const next = pickCompound(this.lapsLeft(c), this.opts, c.used);
+    return next === c.tyre.compound && this.opts.mode !== 'race' ? COMPOUND_ORDER[(COMPOUND_ORDER.indexOf(next) + 1) % 3] : next;
+  }
+  // player: each press cycles  suggested -> other compounds -> cancel
+  cycleBox(c) {
+    if (c.pit) return { state: 'inpit' };
+    if (this.opts.mode === 'race' && (c.lap >= this.totalLaps || c.finished)) return { state: 'final' };
+    const first = this.suggestCompound(c);
+    const cycle = [first, ...COMPOUND_ORDER.filter(x => x !== first), null];
+    const i = cycle.indexOf(c.boxRequest);
+    c.boxRequest = c.boxRequest === null || i < 0 ? first : cycle[i + 1];
+    return { state: c.boxRequest ? 'box' : 'cancel', compound: c.boxRequest };
+  }
+  fitTyres(c, compound) {
+    c.tyre = { compound, wear: 0, warm: 0.97 };
+    c.used.add(compound); c.stops++;
+  }
+  // classification: finishers by time incl. penalties, then the rest by position
+  classification() {
+    const fin = [...this.finishOrder].sort((a, b) => (a.finishTime + a.penalty) - (b.finishTime + b.penalty));
+    return [...fin, ...this.order.filter(c => !c.finished)];
+  }
+
   resetPlayer() {
+    if (this.player.pit) return;
     const p = this.player.phys, tr = this.track;
     const s = p.q.s;
     p.place(s + 5, tr.line[tr.idx(Math.round((s + 5) / tr.ds))]);
@@ -212,5 +273,5 @@ export class Race {
     this.player.prevS = p.q.s;
   }
 
-  dispose() { for (const c of this.cars) this.scene.remove(c.model.root); }
+  dispose() { this.pits.dispose(); for (const c of this.cars) this.scene.remove(c.model.root); }
 }

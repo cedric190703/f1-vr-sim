@@ -190,5 +190,23 @@ export class AudioEngine {
     o.connect(g).connect(this.master); o.start(t); o.stop(t + dur + 0.05);
   }
 
+  // pneumatic wheel gun: a buzzing burst
+  gun(gain) {
+    if (!this.ctx || gain < 0.01) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const s = ctx.createBufferSource(); s.buffer = this.noiseBuf;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2400; f.Q.value = 1.2;
+    const am = ctx.createGain(); am.gain.value = 0.5;
+    const lfo = ctx.createOscillator(); lfo.type = 'square'; lfo.frequency.value = 58 + Math.random() * 10;
+    const depth = ctx.createGain(); depth.gain.value = 0.5; lfo.connect(depth).connect(am.gain);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain * 0.6, t + 0.015);
+    g.gain.setValueAtTime(gain * 0.6, t + 0.24); g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+    s.connect(f).connect(am).connect(g).connect(this.master);
+    s.start(t, Math.random()); s.stop(t + 0.4); lfo.start(t); lfo.stop(t + 0.4);
+  }
+  // air jack / metal clunk
+  clunk(gain) { if (this.ctx && gain > 0.01) this.burst(gain * 0.45, 240, 0.14); }
+
   setMuted(m) { if (this.master) this.master.gain.value = m ? 0 : 0.55; }
 }

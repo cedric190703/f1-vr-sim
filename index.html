@@ -111,6 +111,16 @@
   #drs { padding: 2px 10px; border-radius: 5px; font-weight: 900; font-size: 14px; background: #1d2026; color: #555; letter-spacing: 1px; }
   #drs.avail { background: #ffd000; color: #000; }
   #drs.open { background: #18e05a; color: #000; }
+  .badges { display: flex; gap: 4px; }
+  #pitlim { padding: 2px 8px; border-radius: 5px; font-weight: 900; font-size: 14px; background: #1d2026; color: #555; letter-spacing: 1px; display: none; }
+  #pitlim.on { display: block; background: #3aa0ff; color: #000; animation: blink 0.5s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0.45; } }
+  .tyre { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 50%; border: 3px solid var(--tc); font: 900 9px 'Titillium Web'; color: #fff; background: #111; vertical-align: middle; }
+  #tyre { display: flex; align-items: center; gap: 6px; font-weight: 700; }
+  #tyre .need { font-size: 10px; color: #ffd000; letter-spacing: 0.5px; }
+  #pitinfo { color: #3aa0ff; font-weight: 900; font-size: 14px; letter-spacing: 1px; }
+  #tower div .tyre { margin-left: auto; width: 15px; height: 15px; border-width: 2px; font-size: 8px; }
+  #tower div .pit { font-size: 10px; font-weight: 900; color: #000; background: #3aa0ff; border-radius: 3px; padding: 0 4px; }
   .dashside { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; font-size: 12px; color: #aab; }
   #gforce { font-weight: 700; color: #fff; font-size: 15px; }
 
@@ -133,7 +143,7 @@
   #assist { color: #ffd000; }
   #msg { position: absolute; top: 28%; left: 50%; transform: translate(-50%, -50%) scale(0.9); font-size: 44px; font-weight: 900; font-style: italic; letter-spacing: 1px; opacity: 0; transition: opacity .25s, transform .25s; text-shadow: 0 4px 30px rgba(0,0,0,0.8); white-space: nowrap; }
   #msg.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-  #msg.purple { color: #c77dff; } #msg.green { color: #18e05a; } #msg.red { color: #ff3b3b; }
+  #msg.purple { color: #c77dff; } #msg.green { color: #18e05a; } #msg.red { color: #ff3b3b; } #msg.blue { color: #3aa0ff; }
   #startLights { position: absolute; top: 12%; left: 50%; transform: translateX(-50%); display: flex; gap: 14px; padding: 14px 18px; background: rgba(10,10,10,0.85); border-radius: 12px; }
   #startLights div { width: 46px; height: 46px; border-radius: 50%; background: #2a0000; box-shadow: inset 0 0 0 3px #111; }
   #startLights div.on { background: radial-gradient(circle at 40% 35%, #ff8080, #ff0000 45%, #900 100%); box-shadow: 0 0 30px #ff0000; }
@@ -182,15 +192,15 @@
       <div><h4>Gamepad (Xbox / PlayStation)</h4>
       <b>Left stick</b> steer · <b>RT/R2</b> throttle · <b>LT/L2</b> brake<br>
       <b>RB / LB</b> gear up / down · <b>A / ✕</b> DRS · <b>B / ○</b> look back<br>
-      <b>Y / △</b> camera · <b>X / □</b> autopilot · <b>View/Share</b> reset car · <b>Menu/Options</b> pause</div>
+      <b>Y / △</b> camera · <b>X / □</b> autopilot · <b>D-pad →</b> box (pit stop) · <b>View/Share</b> reset car · <b>Menu/Options</b> pause</div>
       <div><h4>Keyboard</h4>
       <span class="kbd">↑</span>/<span class="kbd">W</span> throttle · <span class="kbd">↓</span>/<span class="kbd">S</span> brake · <span class="kbd">←</span><span class="kbd">→</span>/<span class="kbd">A</span><span class="kbd">D</span> steer<br>
       <span class="kbd">E</span>/<span class="kbd">Q</span> gears · <span class="kbd">Space</span> DRS · <span class="kbd">C</span> camera · <span class="kbd">B</span> look back<br>
-      <span class="kbd">R</span> reset · <span class="kbd">O</span> autopilot · <span class="kbd">M</span> mute · <span class="kbd">H</span> hide HUD · <span class="kbd">Esc</span> pause</div>
+      <span class="kbd">P</span> box (pit stop) · <span class="kbd">R</span> reset · <span class="kbd">O</span> autopilot · <span class="kbd">M</span> mute · <span class="kbd">H</span> hide HUD · <span class="kbd">Esc</span> pause</div>
       <div><h4>VR (Quest / PC VR)</h4>
       <b>Right trigger</b> throttle · <b>Left trigger</b> brake · <b>Stick</b> steer<br>
       <b>A / X</b> gear up / down · <b>Right grip</b> DRS · <b>Left grip</b> autopilot<br>
-      <b>Right stick click</b> recenter view (or <span class="kbd">V</span>). An Xbox controller also works in VR.</div>
+      <b>Left stick up</b> box (pit stop) · <b>Right stick click</b> recenter view (or <span class="kbd">V</span>). An Xbox controller also works in VR.</div>
       </div>
       <div class="credits">2026 car models by <a href="https://sketchfab.com/Tyler_Dave" target="_blank" style="color:inherit">Tyler_Dave</a> (Sketchfab, CC BY 4.0). Trackside models (CC BY 4.0, Sketchfab): race track pack by alex20010804, TecPro barriers by DylanJade3D, crowd by shahriyarshahrabi, safety car by sohyalebret, F1 garage by xabokhlo. Sky, textures &amp; trees: <a href="https://polyhaven.com" target="_blank" style="color:inherit">Poly Haven</a> (CC0). Team names and logos belong to their owners — private, non-commercial use only.</div>
     </details>
@@ -204,21 +214,22 @@
     <div class="tline"><span>CURRENT</span><span id="curLap">0:00.000</span></div>
     <div class="tline"><span>LAST</span><span id="lastLap">--:--.---</span></div>
     <div class="tline"><span>BEST</span><span id="bestLap">--:--.---</span></div>
+    <div class="tline"><span>TYRES</span><span id="tyre"></span></div>
     <div id="gap"></div>
   </div>
   <div id="tower"></div>
   <canvas id="map" width="480" height="300" class="panel"></canvas>
-  <div id="info"><div id="assist"></div><div id="input"></div></div>
+  <div id="info"><div id="pitinfo"></div><div id="assist"></div><div id="input"></div></div>
   <div id="dash" class="panel">
     <div id="leds"></div>
     <div class="spd"><div id="speed">0</div><div class="unit">KM/H</div></div>
     <div id="gear">N</div>
-    <div class="dashside"><div id="drs">DRS</div><div id="gforce">0.0G</div><div class="pedals"><div class="pedal"><i id="brk"></i></div><div class="pedal"><i id="thr"></i></div></div></div>
+    <div class="dashside"><div class="badges"><div id="drs">DRS</div><div id="pitlim">PIT</div></div><div id="gforce">0.0G</div><div class="pedals"><div class="pedal"><i id="brk"></i></div><div class="pedal"><i id="thr"></i></div></div></div>
     <div class="rpm"><div id="rpmbar"></div></div>
   </div>
   <div id="startLights"><div></div><div></div><div></div><div></div><div></div></div>
   <div id="msg"></div>
-  <div id="hint">C / 1–6: camera · Esc: pause</div>
+  <div id="hint">C / 1–6: camera · P: box · Esc: pause</div>
 </div>
 
 <div id="pause"><div class="pcard"><h2>PAUSED</h2>
@@ -228,7 +239,7 @@
 </div></div>
 
 <div id="results"><div class="pcard"><h2>CLASSIFICATION</h2>
-  <table><thead><tr><td>Pos</td><td>Driver</td><td>Team</td><td>Time</td><td>Best lap</td></tr></thead><tbody></tbody></table>
+  <table><thead><tr><td>Pos</td><td>Driver</td><td>Team</td><td>Time</td><td>Best lap</td><td>Stops</td></tr></thead><tbody></tbody></table>
   <button class="btn">Continue</button>
 </div></div>
 

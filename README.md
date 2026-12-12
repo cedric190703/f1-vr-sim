@@ -24,6 +24,8 @@ from the cockpit, with a gamepad, and in a VR headset (WebXR).
   </tr>
 </table>
 
+![Pit stop: the crew jacks the car up and swaps the four wheels in about two seconds](docs/screenshots/pitstop.jpg)
+
 <sub>Screenshots taken in a desktop browser on <b>High</b> graphics, with the optional real 2026 car models installed (see below).</sub>
 
 ## Run it
@@ -67,6 +69,7 @@ Tip: use **Medium** or **Low** graphics on a standalone Quest.
 | Camera (cycle) | Y / △ | C, or 1–6 to pick | B |
 | Look back | B / ○ | B | — |
 | Autopilot (watch the race) | X / □ | O | Left grip |
+| Box (pit stop) — press again to change the tyres or cancel | D-pad → | P | Left stick up |
 | Reset car | View / Share | R | Left stick click |
 | Recenter VR view | Left stick click | V | Right stick click |
 | Pause | Menu / Options | Esc | Y |
@@ -87,6 +90,13 @@ Cameras, as in the F1 games: **1** cockpit · **2** T-cam (above the roll hoop) 
   same physics, pure-pursuit steering, overtaking/defending offsets, DRS use, recovery.
 - **Race control** (`src/race.js`): 5-light start, laps, positions, DRS detection (< 1 s),
   classification.
+- **Pit stops** (`src/pitlane.js`): a real pit lane on the main straight (entry road, pit wall, 80 km/h limit,
+  one box per car in front of its team's garage, exit road). Call the car in with **P** (each press cycles the
+  compound: soft / medium / hard / cancel), or just drive into the pit entry. The car is then driven through the
+  lane for you, like in the F1 games, while a 20-person crew comes out of the garage, jacks the car up, swaps the
+  four wheels with wheel guns and releases it on a green light (≈ 2–2.5 s; the AI crews sometimes fumble a wheel nut).
+  Outside views cut to a camera on the box. Tyres wear (scaled to the race length, like the F1 games) and new
+  ones are a little cold; a race needs two different compounds (+30 s otherwise). Each AI driver plans one stop.
 - **Graphics**: procedural circuit (original layout, 3.33 km, elevation changes), PBR materials,
   procedural textures (asphalt, grass, gravel, kerbs, carbon), rubbered-in racing line, physical
   sky + image-based lighting, shadows, bloom, tyre smoke, titanium skid sparks, glowing brakes,
@@ -148,6 +158,7 @@ src/props.js       trackside models: tyre walls, TecPro, brake boards, garages, 
 src/physics.js     vehicle dynamics
 src/ai.js          AI driver
 src/race.js        race management
+src/pitlane.js     pit lane, tyres & wear, pit stops (car on rails, animated crew, wheel change)
 src/input.js       keyboard / gamepad / WebXR controllers
 src/audio.js       engine & effects synthesis
 src/hud.js         HUD, track map, wheel display

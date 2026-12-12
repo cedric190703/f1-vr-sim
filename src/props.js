@@ -215,7 +215,7 @@ function buildCones(root, track, scenery) {
   for (const s0 of [pit.s0 + 4, pit.s1 - 4]) for (let k = 0; k < 6; k++) {
     const s = s0 + (s0 < pit.s1 - 10 ? k : -k) * 2.2;
     const i = track.idx(Math.round(s / track.ds));
-    mats.push(basis(track.pointAt(s, track.half + 6.2 + (k % 2) * 0.1), new THREE.Vector3(track.tx[i], 0, track.tz[i])));
+    mats.push(basis(track.pointAt(s, track.half + 5.6 + (k % 2) * 0.1), new THREE.Vector3(track.tx[i], 0, track.tz[i])));
   }
   root.add(instanced(cone, mats));
 }
@@ -277,8 +277,9 @@ function buildSafetyCar(root, track, scenery) {
   car.position.set(-c.x, -box.min.y, -c.z);
   car.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.material = fixMaterial(o.material, o.geometry); } });
   holder.add(car);
-  const s = pit.s1 - 26, i = track.idx(Math.round(s / track.ds));
-  holder.applyMatrix4(basis(track.pointAt(s, track.half + 13), new THREE.Vector3(track.tx[i], 0, track.tz[i])));
+  // parked past the last garage, clear of the fast lane and of the boxes
+  const s = track.startS + 30, i = track.idx(Math.round(s / track.ds));
+  holder.applyMatrix4(basis(track.pointAt(s, track.half + 19), new THREE.Vector3(track.tx[i], 0, track.tz[i])));
   root.add(holder);
 }
 

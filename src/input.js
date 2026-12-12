@@ -13,7 +13,7 @@ export class Input {
       if (e.repeat) return;
       this.keys.add(e.code);
       this.source = 'keyboard';
-      const map = { KeyE: 'up', ShiftRight: 'up', KeyQ: 'down', ControlRight: 'down', KeyC: 'camera', KeyR: 'reset', Escape: 'pause', KeyP: 'pause', KeyO: 'autopilot', KeyV: 'recenter', KeyM: 'mute', KeyH: 'hud' };
+      const map = { KeyE: 'up', ShiftRight: 'up', KeyQ: 'down', ControlRight: 'down', KeyC: 'camera', KeyR: 'reset', Escape: 'pause', KeyO: 'autopilot', KeyV: 'recenter', KeyM: 'mute', KeyH: 'hud', KeyP: 'box' };
       if (map[e.code]) this.edges.add(map[e.code]);
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
     });
@@ -89,6 +89,7 @@ export class Input {
       if (this.edge(id, 12, pressed(12))) this.edges.add('up');
       if (this.edge(id, 13, pressed(13))) this.edges.add('down');
       if (this.edge(id, 10, pressed(10))) this.edges.add('recenter');
+      if (this.edge(id, 15, pressed(15))) this.edges.add('box');      // D-pad right
     }
 
     // ---- WebXR controllers (Quest etc.) ----
@@ -113,6 +114,7 @@ export class Input {
           if (this.edge(id, 5, p(5))) this.edges.add('pause');    // Y
           if (this.edge(id, 3, p(3))) this.edges.add('reset');
           if (this.edge(id, 1, p(1))) this.edges.add('autopilot');
+          if (this.edge(id, 'up', (gp.axes[3] || 0) < -0.85)) this.edges.add('box'); // stick pushed up
         }
       }
       if (anyActive) this.source = 'xr';

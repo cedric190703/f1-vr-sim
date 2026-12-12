@@ -112,6 +112,55 @@ export class Track {
     this.wall = [this.smooth(this.wall[0], 8), this.smooth(this.wall[1], 8)];
     // depth of tyre walls / TecPro in front of the wall (filled by props.js); physics stops the car on them
     this.barrier = [new Float32Array(n), new Float32Array(n)];
+    this.buildPitLayout();
+  }
+
+  // signed distance along the track from the start/finish line, in (-L/2, L/2]
+  relS(s) { const L = this.length; let r = ((s - this.startS) % L + L) % L; if (r > L / 2) r -= L; return r; }
+
+  // ---------------- pit lane (right-hand side of the main straight) ----------------
+  // Positions are relative to the start/finish line (rel = s - startS, metres).
+  // Physics knows one wall per side, so: the entry/exit roads are open run-off up to an outer wall, the pit
+  // lane itself sits behind the pit wall and is driven "on rails" by pitlane.js (like the auto pit of F1 games).
+  buildPitLayout() {
+    const half = this.half;
+    const P = this.pit = {
+      entry: -470,          // pit entry: the pit stop takes over the car here
+      wallStart: -365,      // nose of the pit wall
+      limitStart: -350,     // speed limit line
+      s0: -340, bays: 20, bayLen: 16, // pit boxes / garages (one team sign per garage)
+      limitEnd: 60,         // end of the speed limit
+      wallEnd: 100,         // end of the pit wall
+      exit: 130,            // control handed back
+      wallD: half + 5,      // track-side face of the pit wall
+      laneD: half + 9.5,    // fast lane (car centre)
+      boxD: half + 17.6,    // car centre in its box
+      garageD: half + 22,   // garage fronts
+      roadOuter: half + 13, // outer wall along the entry and exit roads
+      lotOuter: half + 23,  // outer wall along the pit lane past the garages
+      speed: 80 / 3.6,      // pit lane speed limit (m/s)
+    };
+    P.s1 = P.s0 + P.bays * P.bayLen;
+    P.bayRel = b => P.s0 + b * P.bayLen + P.bayLen / 2;
+    const n = this.n;
+    // what is drawn (outer walls) may differ from what the physics sees (pit wall)
+    this.wallVis = [Float32Array.from(this.wall[0]), Float32Array.from(this.wall[1])];
+    this.wallHide = [new Uint8Array(n), new Uint8Array(n)];
+    const ramp = (r, a, b, va, vb) => { const t = Math.min(1, Math.max(0, (r - a) / (b - a))); return va + (vb - va) * t * t * (3 - 2 * t); };
+    for (let i = 0; i < n; i++) {
+      const r = this.relS(i * this.ds);
+      if (r < P.entry - 20 || r > P.exit + 140) continue;
+      const W = this.wall[1];
+      if (r < P.wallStart) { W[i] = Math.max(W[i], P.roadOuter); this.runoff[1][i] = SURF.RUNOFF; }
+      else if (r < P.wallEnd) W[i] = P.wallD;
+      else { W[i] = Math.max(W[i], P.roadOuter); if (r < P.exit + 110) this.runoff[1][i] = SURF.RUNOFF; }
+      // visible outer wall: entry road -> widens to the garages -> pit lane -> narrows to the exit road
+      let v;
+      if (r < P.s0) v = ramp(r, P.wallStart - 8, P.s0 - 2, P.roadOuter, P.lotOuter);
+      else if (r < P.s1) { v = P.lotOuter; this.wallHide[1][i] = 1; } // the garages are the boundary
+      else v = ramp(r, P.limitEnd, P.wallEnd + 10, P.lotOuter, P.roadOuter);
+      this.wallVis[1][i] = Math.max(v, r > P.wallEnd + 10 ? W[i] : 0);
+    }
   }
 
   buildSpatialHash() {
@@ -479,22 +528,34 @@ export class Track {
     const fence = fenceTexture();
     fence.repeat.set(1, 1);
     const fenceMat = new THREE.MeshStandardMaterial({ map: fence, alphaTest: 0.5, alphaToCoverage: true, transparent: false, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.6, color: 0xbfc4c8 });
-    for (const side of [0, 1]) {
+    const n = this.n, P = this.pit;
+    // pit wall: its own short ribbon between the track and the pit lane
+    const pitRows = [];
+    for (let i = 0; i < n; i++) { const r = this.relS(i * this.ds); if (r >= P.wallStart && r <= P.wallEnd) pitRows.push([r, i]); }
+    pitRows.sort((a, b) => a[0] - b[0]);
+    const specs = [
+      { side: 0, rowsI: null, d: i => this.wallVis[0][i], hide: this.wallHide[0] },
+      { side: 1, rowsI: null, d: i => this.wallVis[1][i], hide: this.wallHide[1] },
+      { side: 1, rowsI: pitRows.map(x => x[1]), d: () => P.wallD + 0.1, hide: null, pit: true },
+    ];
+    for (const spec of specs) {
+      const side = spec.side;
       const sgn = side ? 1 : -1;
       const H = 1.1;
-      const n = this.n;
-      const rows = n + 1;
+      const rowsI = spec.rowsI;
+      const rows = rowsI ? rowsI.length : n + 1;
+      const rowIdx = r => rowsI ? rowsI[r] : r % n;
       // barrier face (vertical ribbon) : 2 verts per row
       const pos = new Float32Array(rows * 2 * 3), uv = new Float32Array(rows * 2 * 2);
       const capPos = new Float32Array(rows * 2 * 3);
       const fPos = new Float32Array(rows * 2 * 3), fUv = new Float32Array(rows * 2 * 2);
       let sAcc = 0;
       for (let r = 0; r < rows; r++) {
-        const i = r % n;
-        const d = this.wall[side][i] * sgn;
+        const i = rowIdx(r);
+        const d = spec.d(i) * sgn;
         const x = this.px[i] + this.nx(i) * d, z = this.pz[i] + this.nz(i) * d, y = this.py[i] - 0.1;
         if (r > 0) {
-          const p = (r - 1) % n, dp = this.wall[side][p] * sgn;
+          const p = rowIdx(r - 1), dp = spec.d(p) * sgn;
           sAcc += Math.hypot(x - (this.px[p] + this.nx(p) * dp), z - (this.pz[p] + this.nz(p) * dp));
         }
         pos.set([x, y, z, x, y + H, z], r * 6);
@@ -506,7 +567,10 @@ export class Track {
         fUv.set([sAcc / 1.6, 0, sAcc / 1.6, 2], r * 4);
       }
       const idx = [];
-      for (let r = 0; r < rows - 1; r++) { const a = r * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      for (let r = 0; r < rows - 1; r++) {
+        if (spec.hide && (spec.hide[rowIdx(r)] || spec.hide[rowIdx(r + 1)])) continue; // gap (pit garages)
+        const a = r * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
       const mk = (p, u, mat, shadow) => {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.BufferAttribute(p, 3));
@@ -519,7 +583,8 @@ export class Track {
       const face = mk(pos, uv, wallMat, true);
       {
         const gp = face.geometry.attributes.position, gn = face.geometry.attributes.normal;
-        const toTrack = new THREE.Vector3(this.px[0] - gp.getX(0), 0, this.pz[0] - gp.getZ(0));
+        const i0 = rowIdx(0);
+        const toTrack = new THREE.Vector3(this.px[i0] - gp.getX(0), 0, this.pz[i0] - gp.getZ(0));
         const front = new THREE.Vector3(gn.getX(0), 0, gn.getZ(0)).dot(toTrack) > 0;
         const m = wallMat.clone();
         m.onBeforeCompile = sh => {
@@ -540,9 +605,9 @@ export class Track {
   terrainHeight(x, z, nearest) {
     const { i, dist } = nearest;
     const side = ((x - this.px[i]) * this.nx(i) + (z - this.pz[i]) * this.nz(i)) < 0 ? 0 : 1;
-    let wall = this.wall[side][i];
+    let wall = (this.wallVis || this.wall)[side][i];
     // flat ground under the pit building (right side of the main straight)
-    if (side === 1) { const ds = ((i * this.ds - this.startS) % this.length + this.length) % this.length - this.length; if (ds > -360 && ds < 0) wall = Math.max(wall, this.half + 48); }
+    if (side === 1) { const r = this.relS(i * this.ds); if (r > -360 && r < 0) wall = Math.max(wall, this.half + 48); }
     const trackY = this.py[i] - 0.14;
     if (dist < wall + 2) return trackY;
     const t = Math.min(1, (dist - wall - 2) / 140);
