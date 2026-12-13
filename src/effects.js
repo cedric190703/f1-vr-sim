@@ -1,4 +1,4 @@
-// Particle effects: tyre smoke and floor sparks.
+// Particle effects: tyre smoke, floor sparks and carbon debris from collisions.
 import * as THREE from 'three';
 
 export class Effects {
@@ -36,7 +36,41 @@ export class Effects {
     this.sparkLines.frustumCulled = false;
     scene.add(this.sparkLines);
     this.sparkIdx = 0;
+
+    // ---- debris: carbon-fibre shards and bits of bodywork that stay on the track for a while ----
+    this.maxDebris = 220;
+    const dg = new THREE.BoxGeometry(1, 1, 1);
+    this.debrisMesh = new THREE.InstancedMesh(dg, new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.2 }), this.maxDebris);
+    this.debrisMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.debrisMesh.frustumCulled = false; this.debrisMesh.castShadow = false;
+    this.debris = Array.from({ length: this.maxDebris }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, gy: 0, sx: 0.1, sy: 0.01, sz: 0.1, q: new THREE.Quaternion(), w: new THREE.Vector3() }));
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0), black = new THREE.Color(0x0d0d0f);
+    for (let i = 0; i < this.maxDebris; i++) { this.debrisMesh.setMatrixAt(i, zero); this.debrisMesh.setColorAt(i, black); }
+    scene.add(this.debrisMesh);
+    this.debrisIdx = 0;
+    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3(); this._c = new THREE.Color();
   }
+
+  // n pieces flying from (x, y, z), carried by the car's velocity; some in the car's paint colour
+  emitDebris(x, y, z, vx, vz, n, paint = 0x222222, size = 1) {
+    for (let k = 0; k < n; k++) {
+      const p = this.debris[this.debrisIdx], i = this.debrisIdx; this.debrisIdx = (this.debrisIdx + 1) % this.maxDebris;
+      p.life = 35 + Math.random() * 25;
+      p.x = x + (Math.random() - 0.5) * 0.8; p.y = y + 0.2 + Math.random() * 0.3; p.z = z + (Math.random() - 0.5) * 0.8; p.gy = y + 0.005;
+      const sp = 0.35 + Math.random() * 0.5;
+      p.vx = vx * sp + (Math.random() - 0.5) * 7; p.vy = 1 + Math.random() * 4; p.vz = vz * sp + (Math.random() - 0.5) * 7;
+      const big = Math.random() < 0.1 * size;
+      p.sx = (big ? 0.16 + Math.random() * 0.2 : 0.03 + Math.random() * 0.09) * size;
+      p.sz = (big ? 0.08 + Math.random() * 0.1 : 0.02 + Math.random() * 0.06) * size;
+      p.sy = 0.006 + Math.random() * 0.01;
+      p.q.setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6));
+      p.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(25);
+      p.rest = false;
+      this.debrisMesh.setColorAt(i, this._c.setHex(Math.random() < 0.35 ? paint : 0x0d0d0f));
+    }
+    this.debrisMesh.instanceColor.needsUpdate = true;
+  }
+  clearDebris() { for (const p of this.debris) p.life = Math.min(p.life, 0.01); }
 
   emitSmoke(x, y, z, vx, vz, intensity) {
     const p = this.smoke[this.smokeIdx]; this.smokeIdx = (this.smokeIdx + 1) % this.maxSmoke;
@@ -76,6 +110,15 @@ export class Effects {
           this.smokePoints.material.uniforms.uColor.value.setHex(0xdcdcdc);
           this.emitSmoke(wx, phys.y, wz, vx * 0.5, vz * 0.5, s * 0.8);
         }
+      }
+    }
+    // damage: a smoking engine, a flat tyre's rim sparking on the tarmac
+    const D = phys.damage;
+    if (D) {
+      if (D.engine > 0.25 && Math.random() < dt * 40 * D.engine) this.emitSmoke(phys.x - 2.3 * sh, phys.y + 0.5, phys.z - 2.3 * ch, vx, vz, 0.4 + D.engine * 0.6);
+      for (let i = 0; i < 4; i++) if (D.punct[i] && phys.u > 12 && Math.random() < dt * 25) {
+        const [lx, lz] = wp[i];
+        this.emitSparks(phys.x + lx * ch + lz * sh, phys.y, phys.z - lx * sh + lz * ch, vx, vz, 3);
       }
     }
     // titanium skid-block sparks at high speed over bumps / kerbs / compressions
@@ -125,5 +168,27 @@ export class Effects {
     }
     this.sparkLines.geometry.attributes.position.needsUpdate = true;
     this.sparkLines.geometry.attributes.color.needsUpdate = true;
+    // debris: ballistic, bounces once or twice, then lies flat on the track
+    let any = false;
+    for (let i = 0; i < this.maxDebris; i++) {
+      const p = this.debris[i];
+      if (p.life <= 0) continue;
+      any = true;
+      p.life -= dt;
+      if (!p.rest) {
+        p.vy -= 9.81 * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        this._q.setFromAxisAngle(this._v.copy(p.w).normalize(), p.w.length() * dt); p.q.premultiply(this._q);
+        if (p.y < p.gy) {
+          p.y = p.gy; p.vy = -p.vy * 0.3; p.vx *= 0.55; p.vz *= 0.55; p.w.multiplyScalar(0.5);
+          if (Math.abs(p.vy) < 0.6 && Math.hypot(p.vx, p.vz) < 1.5) { p.rest = true; p.q.setFromAxisAngle(this._v.set(0, 1, 0), Math.random() * 6); }
+        }
+      }
+      const fade = Math.min(1, p.life);
+      this._m.compose(this._v.set(p.x, p.y + p.sy / 2, p.z), p.q, this._s.set(p.sx * fade, p.sy, p.sz * fade));
+      this.debrisMesh.setMatrixAt(i, p.life > 0 ? this._m : this._m.makeScale(0, 0, 0));
+    }
+    if (any || this.debrisWas) this.debrisMesh.instanceMatrix.needsUpdate = true;
+    this.debrisWas = any;
   }
 }

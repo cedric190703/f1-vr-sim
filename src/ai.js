@@ -76,6 +76,9 @@ export class AIDriver {
     target *= 1 - 0.014 * Math.min(4.5, Math.abs(this.bias));        // player-chosen line: corner with margin
     if (ahead && aheadGap < 12 && Math.abs(this.offset - this.targetOffset) > 0.8) target = Math.min(target, ahead.u - 0.5);
     if (car.offTrack) target = Math.min(target, 45);
+    // a damaged car is driven with more margin (less downforce, bent suspension, flat tyre)
+    const D = car.damage;
+    if (D) target *= 1 - 0.1 * D.fw - 0.09 * D.rw - 0.07 * Math.max(...D.susp) - (D.punct.some(Boolean) ? 0.3 : 0);
     // look ahead for the tightest braking requirement
     const dec = (26 + 0.0042 * u * u) * grip * grip; // achievable decel (m/s2) grows with downforce
     for (let x = 10; x < 220; x += 10) {

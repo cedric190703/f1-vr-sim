@@ -42,6 +42,10 @@ const SURFACE = {
   [SURF.GRAVEL]: { mu: 0.45, roll: 0.05, rollV: 0.014 },
 };
 
+// Damage (only when the race has damage on): front/rear wing 0..1 (1 = lost), suspension per wheel 0..1,
+// punctures, engine 0..1. `events` is read and emptied by the race (messages, debris, visuals).
+export function newDamage() { return { fw: 0, rw: 0, susp: [0, 0, 0, 0], punct: [false, false, false, false], engine: 0, events: [] }; }
+
 // Pacejka "magic formula"
 function mf(alpha, B, C, E) {
   const x = B * alpha;
@@ -72,6 +76,31 @@ export class CarPhysics {
     this.reverseTimer = 0;
     this.gripScale = opts.gripScale ?? 1;
     this.powerScale = opts.powerScale ?? 1;
+    this.damage = opts.damage ? newDamage() : null;
+  }
+
+  // world direction -> car frame (forward, left)
+  localDir(nx, nz) {
+    const s = Math.sin(this.heading), c = Math.cos(this.heading);
+    return [nx * s + nz * c, nx * c - nz * s];
+  }
+
+  // a contact: (nF, nL) points from the car towards what it hit, imp = closing speed (m/s)
+  hit(nF, nL, imp, kind) {
+    const D = this.damage; if (!D) return;
+    const sev = Math.max(0, (imp - (kind === 'car' ? 2.5 : 4)) / (kind === 'car' ? 9 : 18));
+    if (sev <= 0) return;
+    const add = (k, v) => { const b = D[k]; D[k] = Math.min(1, D[k] + v); if (D[k] > b + 0.02) D.events.push({ part: k, from: b, to: D[k], imp }); };
+    const side = nL > 0 ? 0 : 1; // 0 = left wheels (FL, RL), 1 = right
+    const susp = (w, v) => { D.susp[w] = Math.min(1, D.susp[w] + v); D.events.push({ part: 'susp', imp }); };
+    const punct = (w, p) => { if (!D.punct[w] && Math.random() < p) { D.punct[w] = true; D.events.push({ part: 'punct', wheel: w, imp }); } };
+    const pc = (kind === 'car' ? 0.3 : 0.15) + sev * 0.4;
+    if (nF > 0.65) add('fw', sev * 1.25);                                   // nose first
+    else if (nF > 0.2) { add('fw', sev * 0.8); susp(side, sev * 0.7); punct(side, pc * 0.8); } // front corner
+    else if (nF >= -0.2) { susp(side, sev * 0.6); susp(2 + side, sev * 0.5); punct(side, pc * 0.6); punct(2 + side, pc * 0.6); } // side
+    else if (nF >= -0.65) { add('rw', sev * 0.5); susp(2 + side, sev * 0.7); punct(2 + side, pc * 0.8); } // rear corner
+    else { add('rw', sev * 0.95); susp(2, sev * 0.2); susp(3, sev * 0.2); } // hit from behind
+    if (imp > 22) add('engine', (imp - 22) / 30);
   }
 
   get speed() { return Math.hypot(this.u, this.v); }
@@ -108,7 +137,9 @@ export class CarPhysics {
     if (this.steerAssist) target /= (1 + Math.max(0, this.u - 8) / 22);
     const rate = (this.steerAssist ? 2.2 : 8) * dt;
     this.steerAngle += Math.max(-rate, Math.min(rate, target - this.steerAngle));
-    const delta = this.steerAngle;
+    const D = this.damage;
+    // bent front suspension / flat front tyre: the car pulls to that side
+    const delta = this.steerAngle + (D ? 0.02 * (D.susp[0] - D.susp[1]) + 0.012 * ((D.punct[0] ? 1 : 0) - (D.punct[1] ? 1 : 0)) : 0);
 
     // ----- gearbox -----
     if (this.shiftTimer > 0) this.shiftTimer -= dt;
@@ -140,7 +171,7 @@ export class CarPhysics {
     let driveF = 0;
     if (this.shiftTimer <= 0 && ratio !== 0) {
       const limiter = this.rpm > c.maxRpm ? 0 : 1;
-      const T = engineTorque(this.rpm) * throttle * limiter * this.powerScale;
+      const T = engineTorque(this.rpm) * throttle * limiter * this.powerScale * (D ? 1 - 0.35 * D.engine : 1);
       const engBrake = (1 - throttle) * (35 + this.rpm * 0.0045);
       driveF = (T - engBrake * (Math.abs(this.u) > 1 ? 1 : 0)) * ratio * 0.92 / c.wheelR;
     }
@@ -149,7 +180,7 @@ export class CarPhysics {
     const drs = this.drsOpen ? 1 : 0;
     const dirty = this.dirty, draft = this.draft;
     const clA = c.clA * (1 - 0.18 * dirty) * (1 - 0.1 * drs);
-    const cdA = c.cdA * (1 - 0.32 * draft) * (1 - 0.15 * drs);
+    const cdA = c.cdA * (1 - 0.32 * draft) * (1 - 0.15 * drs) * (D ? 1 + 0.05 * D.fw - 0.12 * D.rw : 1);
     const down = 0.5 * RHO * clA * this.u * this.u;
     const dragF = 0.5 * RHO * cdA * this.u * Math.abs(this.u);
     const aeroF = c.aeroFront - 0.04 * drs;
@@ -158,8 +189,9 @@ export class CarPhysics {
     const W = c.mass * G;
     const L = c.wheelbase;
     const longT = c.mass * this.ax * c.cgHeight / L;
-    const fzF = W * c.cgFront + down * aeroF - longT;
-    const fzR = W * (1 - c.cgFront) + down * (1 - aeroF) + longT;
+    // a broken front wing loses front downforce (understeer), a broken rear wing the rear (oversteer)
+    const fzF = W * c.cgFront + down * aeroF * (D ? 1 - 0.55 * D.fw : 1) - longT;
+    const fzR = W * (1 - c.cgFront) + down * (1 - aeroF) * (D ? 1 - 0.6 * D.rw : 1) + longT;
     const latF = c.mass * this.ay * c.cgHeight / c.trackF * 0.5;
     const latR = c.mass * this.ay * c.cgHeight / c.trackR * 0.5;
     // ay>0 => accel to the left => load shifts to right wheels
@@ -184,6 +216,7 @@ export class CarPhysics {
       else surf = tr.runoff[side][q.i];
       this.wheels[i].surface = surf;
       wheelSurfMu[i] = SURFACE[surf].mu; wheelRoll[i] = SURFACE[surf].roll + SURFACE[surf].rollV * sp;
+      if (D) { wheelSurfMu[i] *= (1 - 0.3 * D.susp[i]) * (D.punct[i] ? 0.4 : 1); if (D.punct[i]) wheelRoll[i] += 0.035; }
     }
 
     // brake & drive demand distribution
@@ -318,6 +351,7 @@ export class CarPhysics {
       vx = tx * fr - nx * vn * 0.25;
       vz = tz * fr - nz * vn * 0.25;
       this.impact = Math.max(this.impact, imp);
+      if (this.damage) { const [f, l] = this.localDir(nx, nz); this.hit(f, l, imp, 'wall'); }
       // scrub yaw towards wall tangent
       this.r *= 0.6;
       const tHead = Math.atan2(q.tx, q.tz);
@@ -364,6 +398,8 @@ export function collideCars(cars) {
         const lever = (p === ca[0] ? 1 : -1);
         A.r += lever * j * 0.04 * Math.sign(nx * Math.cos(A.heading) - nz * Math.sin(A.heading));
         A.impact = Math.max(A.impact, -rel); B.impact = Math.max(B.impact, -rel);
+        if (A.damage) { const [f, l] = A.localDir(nx, nz); A.hit(f, l, -rel, 'car'); }
+        if (B.damage) { const [f, l] = B.localDir(-nx, -nz); B.hit(f, l, -rel, 'car'); }
       }
     }
   }

@@ -22,7 +22,9 @@ import { loadRealCars } from './realcar.js';
 import { loadProps, buildProps } from './props.js';
 import { Track } from './track.js';
 import { buildScenery } from './scenery.js';
-import { Race } from './race.js';
+import { Race, needsRepair } from './race.js';
+import { DamageVisual } from './damage.js';
+import { CrowdLife } from './crowd.js';
 import { buildPitLane } from './pitlane.js';
 import { HUD, fmtTime } from './hud.js';
 import { Input } from './input.js';
@@ -46,7 +48,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('apexgp.' + k, JSON.stringify(v)); } catch { /* ignore */ } },
 };
 const settings = Object.assign({
-  mode: 'race', laps: 3, opponents: 9, aiSkill: 0.945, grid: 'back', assists: ['abs', 'tc', 'auto', 'steer'], quality: 'high', team: 0, vrSteer: 'stick', drive: 'manual',
+  mode: 'race', laps: 3, opponents: 9, aiSkill: 0.945, grid: 'back', assists: ['abs', 'tc', 'auto', 'steer'], quality: 'high', team: 0, vrSteer: 'stick', drive: 'manual', damage: 'off',
 }, store.get('settings', {}));
 if (!(settings.team >= 0 && settings.team < TEAMS.length)) settings.team = 0;
 const params = new URLSearchParams(location.search);
@@ -109,6 +111,7 @@ const scenery = buildScenery(scene, track, Q);
 buildPitLane(scene, track);
 const props = buildProps(scene, track, Q, scenery.group);
 const effects = new Effects(scene);
+const crowdLife = new CrowdLife(props.crowdUniforms, scenery.group.userData.crowd?.stands || []);
 
 // ---------------- camera & post ----------------
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.08, 12000);
@@ -241,7 +244,7 @@ function raceOptions(menuPreview = false) {
   const gridPos = settings.grid === 'pole' ? 0 : settings.grid === 'mid' ? Math.floor(total / 2) : total - 1;
   return {
     mode: menuPreview ? 'race' : settings.mode,
-    laps: settings.laps, opponents: opp, practiceAI: 3, aiSkill: settings.aiSkill, gridPos, drive: settings.drive,
+    laps: settings.laps, opponents: opp, practiceAI: 3, aiSkill: settings.aiSkill, gridPos, drive: settings.drive, damage: settings.damage,
     playerTeam: settings.team,
     abs: settings.assists.includes('abs'), tc: settings.assists.includes('tc'), autoGear: settings.assists.includes('auto'), steerAssist: settings.assists.includes('steer'),
   };
@@ -250,6 +253,7 @@ function newRace(preview = false) {
   if (race) race.dispose();
   race = new Race(scene, track, raceOptions(preview));
   race.preview = preview;
+  effects.clearDebris();
   setupMirrors(race.player.model);
   attachCamera();
 }
@@ -556,7 +560,11 @@ const crewViewer = new THREE.Vector3();
 function handleEvents() {
   for (const e of race.events) {
     if (e.type === 'light') audio.beep(520, 0.18, 0.2);
-    if (e.type === 'go') { audio.beep(1040, 0.5, 0.25); hud.message('LIGHTS OUT!', 2.2, 'green'); }
+    if (e.type === 'go') { audio.beep(1040, 0.5, 0.25); hud.message('LIGHTS OUT!', 2.2, 'green'); crowdLife.event('go'); for (let k = 0; k < 6; k++) audio.crowdCall(k % 2 ? 'whistle' : 'horn', 0.2 + Math.random() * 2.5); }
+    if (e.type === 'finish' || e.type === 'leaderFinished') { crowdLife.event(e.type); for (let k = 0; k < 8; k++) audio.crowdCall(k % 3 ? 'horn' : 'whistle', Math.random() * 3); }
+    if (e.type === 'bestlap') crowdLife.event('fastLap');
+    if (e.type === 'pitStop') crowdLife.event('pitStop');
+    if (e.type === 'damage' && e.to >= 0.95 && e.from < 0.95) crowdLife.event('crash');
     if (e.type === 'lap') hud.message('LAP  ' + fmtTime(e.t), 3);
     if (e.type === 'bestlap') setTimeout(() => hud.message('PERSONAL BEST  ' + fmtTime(e.t), 3, 'purple'), 50);
     if (e.type === 'finalLap') setTimeout(() => hud.message('FINAL LAP', 2.5, 'red'), 3100);
@@ -564,6 +572,8 @@ function handleEvents() {
     if (e.type === 'pitIn' && e.car.isPlayer) hud.message('PIT LANE — LIMITER ON', 2.2, 'blue');
     if (e.type === 'pitStop' && e.car.isPlayer) { hud.message(`PIT STOP  ${e.t.toFixed(2)}s`, 3, e.t < 2.6 ? 'green' : ''); }
     if (e.type === 'pitOut' && e.car.isPlayer) hud.message('PIT EXIT', 1.2);
+    if (e.type === 'damage') onDamage(e);
+    if (e.type === 'repairing' && e.car.isPlayer) hud.message(e.front && e.rear ? 'NEW NOSE AND REAR WING' : e.front ? 'NEW NOSE — FRONT WING CHANGE' : 'REAR WING CHANGE', 3, 'blue');
     if (e.type === 'gun' || e.type === 'jack') {
       const d = camera.getWorldPosition(tmpV).distanceTo(e.pos);
       const g = Math.max(0, 1 - d / 70) ** 2;
@@ -571,6 +581,41 @@ function handleEvents() {
     }
   }
   race.events.length = 0;
+}
+
+// ---- damage ----
+const WHEEL_NAMES = ['FRONT LEFT', 'FRONT RIGHT', 'REAR LEFT', 'REAR RIGHT'];
+let dmgMsgT = 0;
+function onDamage(e) {
+  const c = e.car, p = c.phys, D = p.damage;
+  // debris where it happened, carried by the car
+  const paint = new THREE.Color(c.team.base).getHex();
+  const n = e.part === 'fw' || e.part === 'rw' ? Math.round(6 + 40 * (e.to - e.from) + (e.to >= 0.95 && e.from < 0.95 ? 20 : 0)) : e.part === 'susp' ? 6 : e.part === 'punct' ? 5 : 0;
+  if (n) {
+    const f = e.part === 'fw' ? 2.4 : e.part === 'rw' ? -2.3 : 0, sh = Math.sin(p.heading), ch = Math.cos(p.heading);
+    effects.emitDebris(p.x + f * sh, p.y, p.z + f * ch, p.vx, p.vz, n, paint, e.part === 'fw' || e.part === 'rw' ? 1 : 0.6);
+  }
+  if (!c.isPlayer) {
+    const d = camera.getWorldPosition(tmpV).distanceTo(tmpV2.set(p.x, p.y, p.z));
+    if (d < 120 && e.imp) audio.impact(e.imp * Math.max(0, 1 - d / 120) ** 2);
+    return;
+  }
+  const box = needsRepair(D) && !pc().boxRequest && !pc().pit ? ' — BOX (P)' : '';
+  if (e.part === 'repaired') { hud.message('REPAIRED', 2, 'green'); return; }
+  if (e.part === 'punct') { hud.message(`PUNCTURE — ${WHEEL_NAMES[e.wheel]}${box}`, 3.5, 'red'); return; }
+  if (e.part === 'fw') hud.message(e.to >= 0.95 ? 'FRONT WING LOST' + box : `FRONT WING DAMAGE ${Math.round(e.to * 100)}%${box}`, 3, 'red');
+  else if (e.part === 'rw') hud.message(e.to >= 0.95 ? 'REAR WING LOST' + box : `REAR WING DAMAGE ${Math.round(e.to * 100)}%${box}`, 3, 'red');
+  else if (e.part === 'engine') hud.message('ENGINE DAMAGE — POWER LOSS', 3, 'red');
+  else if (e.part === 'susp' && performance.now() - dmgMsgT > 4000) { dmgMsgT = performance.now(); hud.message('SUSPENSION DAMAGE', 2.5, 'red'); }
+}
+const pc = () => race.player;
+let lastPos = 0;
+const crowdCars = [];
+function syncDamage() {
+  for (const c of race.cars) {
+    const D = c.phys.damage; if (!D) continue;
+    (c.dmgVis ??= new DamageVisual(c.model)).update(D);
+  }
 }
 
 function frame() {
@@ -633,6 +678,18 @@ function frame() {
     race.post(dt); race.events.length = 0;
   }
   race.sync(dt);
+  syncDamage();
+  // the crowd: cheers the cars passing in front, lights out, overtakes, the finish
+  if (mode === 'race' && race.state === 'racing' && lastPos && pc.pos < lastPos) crowdLife.event('overtake');
+  lastPos = pc.pos;
+  crowdCars.length = 0; for (const c of race.cars) crowdCars.push(c.phys);
+  crowdLife.update(mode === 'paused' ? 0 : dt, crowdCars);
+  if (mode !== 'paused') {
+    camera.getWorldPosition(tmpV);
+    audio.crowd(mode === 'menu' ? 0.15 : crowdLife.level, crowdLife.nearestStand(tmpV));
+    // now and then a horn or a whistle, more when it's exciting
+    if (mode !== 'menu' && Math.random() < dt * (0.05 + 0.8 * crowdLife.level ** 2)) audio.crowdCall(Math.random() < 0.6 ? 'horn' : 'whistle');
+  }
   // effects
   if (mode !== 'paused') {
     for (const c of race.cars) effects.carEffects(c.phys, dt, camera.getWorldPosition(tmpV));

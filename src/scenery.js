@@ -40,12 +40,14 @@ export function buildScenery(scene, track, quality) {
   const rng = makeRng(7);
   const density = quality.crowd ?? 0.75;
   const tmpM = new THREE.Matrix4(), off = new THREE.Matrix4();
+  const stands = []; // centre of each stand (crowd sound, crowd reactions)
   for (let s = S0 - 300; s < S0 + 160; s += 46) {
     const sMid = s + 21;
     const iMid = track.idx(Math.round(sMid / track.ds));
     const dIn = track.wall[0][iMid] + 4;
     const len = 42, rows = 16, rowD = 0.85, rowH = 0.42, base = 2.2;
     const M = trackMatrix(track, sMid, -dIn, 0);
+    stands.push({ pos: new THREE.Vector3(rows * rowD / 2, base + rows * rowH / 2, 0).applyMatrix4(M), len });
     // stepped concrete terraces (local +x = away from the track)
     for (let r = 0; r < rows; r++) {
       const h = base + rowH * r;
@@ -137,12 +139,46 @@ export function buildScenery(scene, track, quality) {
     for (const im of [bodies, heads]) { im.computeBoundingSphere(); g.add(im); }
     seats.computeBoundingSphere();
     // fans move a little (waving / shifting) — cheap animation of a subset
-    // VR version: same people (shared instance matrices and colours) as a box and a 20-triangle head,
-    // ~30 triangles a person instead of ~400, with cheaper Lambert shading
+    // VR version: same people (shared instance matrices and colours) as a standing low-poly figure + a 20-triangle head,
+    // ~60 triangles a person instead of ~600, with cheaper Lambert shading
     bodyGeo.computeBoundingBox();
     const bb = bodyGeo.boundingBox, bs = bb.getSize(new THREE.Vector3()), bc = bb.getCenter(new THREE.Vector3());
-    const liteBodyGeo = new THREE.BoxGeometry(bs.x * 0.8, bs.y, bs.z * 0.7); liteBodyGeo.translate(bc.x, bc.y, bc.z);
-    const liteHeadGeo = new THREE.IcosahedronGeometry(0.115, 0); liteHeadGeo.translate(0.04, 1.24, 0);
+    // standing fan, ~60 triangles: legs (dark trousers), a torso wider at the shoulders, two arms (raised by
+    // the crowd shader when they cheer) — the step's front edge, like the detailed crowd
+    const liteBodyGeo = (() => {
+      const X = -0.27;
+      const legs = new THREE.BoxGeometry(0.2, 0.86, 0.3); legs.translate(X, 0.43, 0);
+      const torso = new THREE.BoxGeometry(0.22, 0.6, 0.34);
+      const tp = torso.attributes.position;
+      for (let i = 0; i < tp.count; i++) if (tp.getY(i) > 0) tp.setZ(i, tp.getZ(i) * 1.3); // shoulders
+      torso.translate(X, 1.16, 0);
+      const parts = [legs, torso];
+      for (const sz of [1, -1]) { const a = new THREE.BoxGeometry(0.085, 0.56, 0.085); a.translate(X, 1.42 - 0.28, sz * 0.27); parts.push(a); }
+      const pp = prep(parts);
+      // faces nobody sees (soles, tops hidden by the torso, the backs away from the track): out
+      const drop = (g, test) => {
+        const keep = [], pos = g.attributes.position, nrm = g.attributes.normal;
+        for (let t = 0; t < pos.count; t += 3) if (!test(nrm.getX(t), nrm.getY(t))) keep.push(t, t + 1, t + 2);
+        const out = new THREE.BufferGeometry();
+        for (const k of Object.keys(g.attributes)) {
+          const a = g.attributes[k], arr = new Float32Array(keep.length * a.itemSize);
+          keep.forEach((v, i) => { for (let c = 0; c < a.itemSize; c++) arr[i * a.itemSize + c] = a.array[v * a.itemSize + c]; });
+          out.setAttribute(k, new THREE.BufferAttribute(arr, a.itemSize));
+        }
+        return out;
+      };
+      pp[0] = drop(pp[0], (nx, ny) => Math.abs(ny) > 0.9 || nx > 0.9);
+      pp[1] = drop(pp[1], (nx, ny) => ny < -0.9 || nx > 0.9);
+      const merged = mergeGeometries(pp);
+      const n = merged.attributes.position.count, arm = new Float32Array(n), leg = new Float32Array(n);
+      leg.fill(1, 0, pp[0].attributes.position.count);
+      let o = pp[0].attributes.position.count + pp[1].attributes.position.count;
+      for (const [k, sz] of [[2, 1], [3, -1]]) { const c = pp[k].attributes.position.count; arm.fill(sz, o, o + c); o += c; }
+      merged.setAttribute('aArm', new THREE.BufferAttribute(arm, 1));
+      merged.setAttribute('aLeg', new THREE.BufferAttribute(leg, 1));
+      return merged;
+    })();
+    const liteHeadGeo = new THREE.IcosahedronGeometry(0.105, 0); liteHeadGeo.scale(1, 1.15, 0.95); liteHeadGeo.translate(-0.27, 1.6, 0);
     const lite = [[liteBodyGeo, bodies], [liteHeadGeo, heads]].map(([geo, src]) => {
       const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial(), personM.length);
       im.instanceMatrix = src.instanceMatrix; im.instanceColor = src.instanceColor;
@@ -150,7 +186,7 @@ export function buildScenery(scene, track, quality) {
       g.add(im);
       return im;
     });
-    g.userData.crowd = { bodies, heads, lite, base: personM, rng };
+    g.userData.crowd = { bodies, heads, lite, base: personM, rng, stands };
   }
 
   // ---------- pit building (right side) ----------

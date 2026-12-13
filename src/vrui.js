@@ -196,21 +196,22 @@ export class VRUI {
     const c = this.menu.ctx, s = this.a.settings;
     if (this.screen === 'main') {
       this.frame('APEX GP  ·  VR');
-      const row = i => 92 + i * 51, H = 44;
+      const row = i => 88 + i * 46, H = 40;
       this.seg(row(0), 'Driving', 'drive', DRIVE, H);
       this.seg(row(1), 'Mode', 'mode', [['race', 'Race'], ['practice', 'Practice']], H);
       this.seg(row(2), 'Laps', 'laps', [[3, '3'], [5, '5'], [10, '10'], [20, '20']], H);
       this.seg(row(3), 'Opponents', 'opponents', [[3, '3'], [5, '5'], [9, '9']], H);
       this.seg(row(4), 'AI level', 'aiSkill', [[0.9, 'Easy'], [0.945, 'Medium'], [0.975, 'Hard'], [0.995, 'Alien']], H);
-      this.seg(row(5), 'Steering', 'vrSteer', STEER, H);
+      this.seg(row(5), 'Damage', 'damage', [['off', 'Off'], ['on', 'Realistic']], H);
+      this.seg(row(6), 'Steering', 'vrSteer', STEER, H);
       // team picker
-      const t = TEAMS[s.team], ty = row(6);
+      const t = TEAMS[s.team], ty = row(7);
       c.fillStyle = '#9aa4b5'; c.font = 'bold 24px Arial'; c.textAlign = 'left'; c.fillText('Team', 48, ty + H / 2);
       this.btn(260, ty, 70, H, '◀', () => this.a.setSetting('team', (s.team + TEAMS.length - 1) % TEAMS.length));
       rrect(c, 340, ty, 534, H, 12); c.fillStyle = t.base; c.fill();
       c.fillStyle = '#fff'; c.font = 'bold 26px Arial'; c.textAlign = 'center'; c.fillText(`${t.name}  #${t.num}`, 607, ty + H / 2 + 1);
       this.btn(884, ty, 92, H, '▶', () => this.a.setSetting('team', (s.team + 1) % TEAMS.length));
-      this.seg(row(7), 'Graphics', 'quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], H);
+      this.seg(row(8), 'Graphics', 'quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], H);
       this.btn(48, 512, 520, 70, 'START', () => this.a.start(), { accent: true, big: true });
       this.btn(584, 512, 190, 70, 'Recenter', () => this.a.recenter());
       this.btn(786, 512, 190, 70, 'Exit VR', () => this.a.exitVR());

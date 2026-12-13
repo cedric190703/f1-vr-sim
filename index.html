@@ -140,6 +140,7 @@
   #tower div.me { background: rgba(225,6,0,0.75); }
   #map { position: absolute; top: 18px; right: 18px; width: 240px; height: 150px; }
   #info { position: absolute; right: 18px; top: 178px; text-align: right; font-size: 12px; color: #aab; }
+  #dmg { position: absolute; right: 18px; top: 236px; width: 56px; height: 80px; display: none; }
   #assist { color: #ffd000; }
   #msg { position: absolute; top: 28%; left: 50%; transform: translate(-50%, -50%) scale(0.9); font-size: 44px; font-weight: 900; font-style: italic; letter-spacing: 1px; opacity: 0; transition: opacity .25s, transform .25s; text-shadow: 0 4px 30px rgba(0,0,0,0.8); white-space: nowrap; }
   #msg.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
@@ -176,6 +177,7 @@
       <div class="row"><label>AI level</label><div class="seg" data-opt="aiSkill"><button data-v="0.9">Easy</button><button data-v="0.945" class="on">Medium</button><button data-v="0.975">Hard</button><button data-v="0.995">Alien</button></div></div>
       <div class="row"><label>Start from</label><div class="seg" data-opt="grid"><button data-v="back" class="on">Back</button><button data-v="mid">Middle</button><button data-v="pole">Pole</button></div></div>
       <div class="row"><label>Driving</label><div class="seg" data-opt="drive"><button data-v="manual" class="on">Manual</button><button data-v="assist">Assisted</button><button data-v="auto">Autopilot</button></div></div>
+      <div class="row"><label>Damage</label><div class="seg" data-opt="damage"><button data-v="off" class="on">Off</button><button data-v="on">Realistic</button></div></div>
       <div class="row"><label>Assists</label><div class="seg multi" data-opt="assists"><button data-v="abs" class="on">ABS</button><button data-v="tc" class="on">TC</button><button data-v="auto" class="on">Auto gears</button><button data-v="steer" class="on">Steer help</button></div></div>
       <div class="row"><label>Graphics</label><div class="seg" data-opt="quality"><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high" class="on">High</button><button data-v="ultra">Ultra</button></div></div>
     </section>
@@ -221,6 +223,7 @@
   <div id="tower"></div>
   <canvas id="map" width="480" height="300" class="panel"></canvas>
   <div id="info"><div id="pitinfo"></div><div id="assist"></div><div id="input"></div></div>
+  <canvas id="dmg" width="84" height="120" class="panel"></canvas>
   <div id="dash" class="panel">
     <div id="leds"></div>
     <div class="spd"><div id="speed">0</div><div class="unit">KM/H</div></div>

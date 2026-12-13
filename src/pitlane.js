@@ -235,6 +235,7 @@ function cloneLite(o) {
 }
 
 const _far = new THREE.Vector3();
+const STEP_IN = 0.25; // s for the jack men to step in once the car has stopped
 const crewColours = team => {
   const suit = new THREE.Color(team.base);
   return [suit, suit.clone().multiplyScalar(0.78), new THREE.Color(team.accent)];
@@ -360,6 +361,7 @@ export class PitStops {
       this.service(st);
       if (st.t >= st.plan.release && this.laneClear(st)) {
         st.phase = 'out'; st.serviced = true; st.tOut = 0;
+        if (st.repairT) this.race.repair(c);
         this.race.events.push({ type: 'pitStop', car: c, t: st.t });
       } else if (st.t >= st.plan.release) st.plan.release = st.t + 0.05; // unsafe release: hold the car
     } else if (st.phase === 'out') {
@@ -440,8 +442,14 @@ export class PitStops {
       const on0 = fit1 + j, on1 = on0 + 0.32;
       return { off0, off1, pull0, pull1, carry1, in0, in1, fit0, fit1, on0, on1, done: on1 + 0.04, gunned: [false, false] };
     });
-    const done = Math.max(...wheels.map(w => w.done));
-    st.plan = { wheels, jackUp0: 0.05, jackUp1: 0.24, jackDown0: done + 0.08, jackDown1: done + 0.22, release: done + 0.36 };
+    // damage: a new nose + front wing takes a few seconds, a rear wing a lot longer
+    const D = st.car.phys.damage;
+    const fixF = D && D.fw > 0.05, fixR = D && D.rw > 0.05;
+    const repairT = (fixF ? 4.5 + Math.random() : 0) + (fixR ? 9 + Math.random() * 2 : 0);
+    st.repairT = repairT;
+    if (repairT) this.race.events.push({ type: 'repairing', car: st.car, front: fixF, rear: fixR, t: repairT });
+    const done = Math.max(Math.max(...wheels.map(w => w.done)), repairT);
+    st.plan = { wheels, jackUp0: STEP_IN - 0.03, jackUp1: STEP_IN + 0.15, jackDown0: done + 0.08, jackDown1: done + 0.22, release: done + 0.36 };
     st.jackSound = [false, false];
     this.race.events.push({ type: 'jack', car: st.car, pos: this.boxPoint(st, 0, 0.3, 0) });
   }
@@ -584,13 +592,21 @@ export class PitStops {
         const front = m.role === 'fjack', sgn = front ? 1 : -1;
         fx = 0; fzz = -sgn;
         const cz = front ? st.frontZ + 0.55 : st.rearZ - 0.55;
+        // while the car comes in they wait clear of its path (the rear one beside the car, the front one a
+        // couple of metres ahead of the nose), and step in with the jack as soon as it has stopped
+        const wait = front ? [0, st.noseZ + 1.8] : [-1.5, st.tailZ - 0.2];
+        const inE = t < 0 ? 0 : t >= 99 ? 1 : smooth(t / STEP_IN);
+        const bx = lerp(wait[0], m.station[0], inE);
+        z = lerp(wait[1], m.station[1], inE);
         let side = 0;
         if (front && pl && t >= 0) side = t >= 99 ? 1 : smooth((t - pl.jackDown1 + 0.05) / 0.25);
-        x = lerp(m.station[0], -2.3, side);
-        if (t < 0) p = READY;
+        x = lerp(bx, -2.3, side);
+        if (t < 0) { p = READY; if (!front) { fx = 1; fzz = 0; } } // the rear one faces the incoming car's side
         else if (side > 0) p = side < 1 ? walk(READY, (m.walkPhase += 0.2), 1) : STAND;
+        else if (inE < 1) p = walk(READY, (m.walkPhase += 0.25), 1);
         else p = t < 99 ? PUSH : STAND;
-        jack = t >= 0 && t < 99 && side < 0.3 ? [0, 0.12 + lift * 1.6, cz] : [x, 0.1, z - sgn * 0.9];
+        const held = [x, 0.1, z - sgn * 0.9], under = [0, 0.12 + lift * 1.6, cz];
+        jack = t >= 0 && t < 99 && side < 0.3 ? held.map((v, i) => lerp(v, under[i], inE)) : held;
         break;
       }
       case 'stab':
