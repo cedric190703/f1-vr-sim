@@ -137,7 +137,20 @@ export function buildScenery(scene, track, quality) {
     for (const im of [bodies, heads]) { im.computeBoundingSphere(); g.add(im); }
     seats.computeBoundingSphere();
     // fans move a little (waving / shifting) — cheap animation of a subset
-    g.userData.crowd = { bodies, heads, base: personM, rng };
+    // VR version: same people (shared instance matrices and colours) as a box and a 20-triangle head,
+    // ~30 triangles a person instead of ~400, with cheaper Lambert shading
+    bodyGeo.computeBoundingBox();
+    const bb = bodyGeo.boundingBox, bs = bb.getSize(new THREE.Vector3()), bc = bb.getCenter(new THREE.Vector3());
+    const liteBodyGeo = new THREE.BoxGeometry(bs.x * 0.8, bs.y, bs.z * 0.7); liteBodyGeo.translate(bc.x, bc.y, bc.z);
+    const liteHeadGeo = new THREE.IcosahedronGeometry(0.115, 0); liteHeadGeo.translate(0.04, 1.24, 0);
+    const lite = [[liteBodyGeo, bodies], [liteHeadGeo, heads]].map(([geo, src]) => {
+      const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial(), personM.length);
+      im.instanceMatrix = src.instanceMatrix; im.instanceColor = src.instanceColor;
+      im.boundingSphere = src.boundingSphere; im.visible = false;
+      g.add(im);
+      return im;
+    });
+    g.userData.crowd = { bodies, heads, lite, base: personM, rng };
   }
 
   // ---------- pit building (right side) ----------

@@ -52,6 +52,7 @@ export class HUD {
     const m = this.$('msg');
     m.textContent = text; m.className = 'show ' + cls;
     this.msgTimer = dur;
+    this.onMessage?.(text, dur, cls);
   }
 
   update(dt, race, inputSource) {
@@ -95,7 +96,7 @@ export class HUD {
     if (tyreHtml !== this.lastTyre) { this.$('tyre').innerHTML = tyreHtml; this.lastTyre = tyreHtml; }
     this.$('pitinfo').textContent = pc.pit ? 'PIT LANE' : pc.boxRequest ? `BOX THIS LAP · ${pc.boxRequest.toUpperCase()}` : '';
     this.$('pitlim').className = pc.pit && pc.pit.phase !== 'service' ? 'on' : '';
-    this.$('assist').textContent = (pc.autopilotOn ? 'AUTOPILOT  ' : '') + [p.abs && 'ABS', p.tc && 'TC', p.autoGear && 'AUTO'].filter(Boolean).join(' ');
+    this.$('assist').textContent = (pc.autopilotOn ? 'AUTOPILOT  ' : race.opts.drive === 'assist' ? 'ASSISTED  ' : '') + [p.abs && 'ABS', p.tc && 'TC', p.autoGear && 'AUTO'].filter(Boolean).join(' ');
     // gap
     const ahead = race.carAhead(pc);
     this.$('gap').textContent = race.opts.mode === 'race' && ahead && !ahead.car.finished && !pc.finished && race.state === 'racing' ? `+${ahead.gapS.toFixed(1)}s to ${ahead.car.name}` : '';

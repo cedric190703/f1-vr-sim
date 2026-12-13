@@ -33,7 +33,7 @@ from the cockpit, with a gamepad, and in a VR headset (WebXR).
 ```bash
 npm install
 npm run dev          # desktop: http://localhost:5173
-npm run dev:vr       # HTTPS on your LAN (needed by the Meta Quest browser for WebXR)
+npm run dev:vr       # https://<your-computer-IP>:5443 on your LAN (the Meta Quest browser needs HTTPS for WebXR)
 ```
 
 ### Real 2026 cars and trackside models (optional, not included in this repo)
@@ -53,8 +53,30 @@ node tools/fetch-logos.mjs                                   # 9 team logos → 
 
 For private, non-commercial use only — don't redistribute the downloaded models with their liveries.
 
-For a Meta Quest: run `npm run dev:vr`, open `https://<your-computer-IP>:5173` in the Quest
-Browser, accept the self-signed certificate warning, then press **Enter VR**.
+For a Meta Quest: run `npm run dev:vr`, open `https://<your-computer-IP>:5443` in the Quest
+Browser (find the IP with `ipconfig getifaddr en0` on a Mac), accept the self-signed certificate warning
+(**Advanced → Proceed**), then press **Enter VR**. It uses its own port, so it can run next to `npm run dev`.
+
+Everything is played from the headset with the Touch controllers: you sit in the car on the grid with a
+VR menu in front of you (mode, laps, opponents, AI, team, graphics, steering). Point with either controller
+and pull the trigger to select. **Y** opens the pause menu (resume, restart, main menu, recenter, exit VR),
+and the results appear in the headset at the end of the race. A heads-up strip above the nose shows
+position, lap, lap times, the gap ahead, the start lights and race messages.
+
+Three driving modes (menu, VR menu or VR pause menu, also mid-race):
+- **Manual**: you drive.
+- **Assisted**: the AI steers along the racing line and brakes for the corners; you control the throttle
+  (it sets how much of the AI's pace you use), can brake harder, and steering moves the car up to ~4.5 m off
+  the line to overtake (fully on straights, less through corners). The pace follows the chosen AI level.
+- **Autopilot**: the AI drives the whole race (left grip / O / gamepad X toggles it at any time).
+
+Two steering modes, switchable from the VR menu or the pause menu:
+- **Thumbstick**: either stick steers.
+- **Hold the wheel (2 hands)**: hold the controllers like a steering wheel and turn them; the in-car
+  wheel follows your hands 1:1 (90° of rotation = full lock). Moving a thumbstick still overrides it.
+No network or certificate trouble over USB: enable developer mode on the Quest, plug it in, keep
+`npm run dev` running and run `npm run quest:usb`, then open `http://localhost:5173` in the Quest Browser
+(`localhost` counts as secure, so WebXR works without HTTPS).
 For PC VR (Quest Link / SteamVR): open `http://localhost:5173` in Chrome or Edge on the PC.
 Tip: use **Medium** or **Low** graphics on a standalone Quest.
 
@@ -62,7 +84,7 @@ Tip: use **Medium** or **Low** graphics on a standalone Quest.
 
 | Action | Gamepad (Xbox / PS) | Keyboard | VR controllers |
 |---|---|---|---|
-| Steer | Left stick | ← → / A D | Thumbstick |
+| Steer | Left stick | ← → / A D | Thumbstick, or both hands as a wheel |
 | Throttle / brake | RT / LT (analog) | ↑ / ↓ (W / S) | Right / left trigger |
 | Gear up / down | RB / LB | E / Q | A / X |
 | DRS | A / ✕ | Space | Right grip |
@@ -145,12 +167,19 @@ HDRI `kloofendal_48d_partly_cloudy_puresky`, textures `asphalt_track`, `leafy_gr
 `node tools/fetch-assets.mjs`. The trees are pre-rendered from 8 angles into impostor sprites
 (colour + normal maps), so thousands of them cost almost nothing yet are lit by the real sun.
 
+The driver's gloved hands use the WebXR **generic-hand** models from
+[@webxr-input-profiles/assets](https://github.com/immersive-web/webxr-input-profiles) (MIT, © 2019 Amazon,
+licence in `public/assets/hands/LICENSE.md`). They hold the steering wheel while driving (VR and cockpit view)
+and follow the Touch controllers in the VR menus; the fingers are posed in `src/hands.js`.
+
 URL options for testing: `?q=low|medium|high|ultra`, `?exp=0.62` (exposure), `?tm=aces|agx|neutral`, `?nobloom`, `?noao`.
 
 ## Project layout
 
 ```
 src/main.js        renderer, HDRI sky, post-processing, cameras, VR session, main loop
+src/vrui.js        in-headset menus, heads-up strip, laser pointers, two-handed wheel angle
+src/hands.js       driver's gloved hands (on the wheel, or on the VR controllers)
 src/assets.js      scanned texture / HDRI loading, PBR materials with anti-tiling
 src/impostor.js    billboard impostor trees (baked views, normal-mapped lighting)
 src/track.js       circuit geometry, queries, racing line, meshes

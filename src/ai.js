@@ -7,6 +7,7 @@ export class AIDriver {
     this.skill = skill;              // 0.9 .. 1.0 fraction of the limit
     this.offset = 0;                 // lateral deviation from racing line (overtakes)
     this.targetOffset = 0;
+    this.bias = 0;                   // extra lateral shift asked by the player (assisted driving)
     this.phase = seed * 1.7;
     this.time = 0;
     car.steerAssist = false; car.abs = true; car.tc = true; car.autoGear = true;
@@ -53,7 +54,7 @@ export class AIDriver {
     const look = 7 + u * 0.42;
     const si = tr.idx(Math.round((s + look) / tr.ds));
     const lim = tr.half - 1.1;
-    const off = Math.max(-lim, Math.min(lim, tr.line[si] + this.offset));
+    const off = Math.max(-lim, Math.min(lim, tr.line[si] + this.offset + this.bias));
     const tx = tr.px[si] + tr.nx(si) * off, tz = tr.pz[si] + tr.nz(si) * off;
     const dx = tx - car.x, dz = tz - car.z;
     const sh = Math.sin(car.heading), ch = Math.cos(car.heading);
@@ -71,7 +72,8 @@ export class AIDriver {
     const wobble = 1 + 0.01 * Math.sin(this.time * 0.37 + this.phase);
     const grip = Math.sqrt(car.gripScale || 1); // worn / cold tyres: corner a bit slower
     let target = tr.lineSpeed[ai] * this.skill * wobble * grip;
-    if (Math.abs(this.offset) > 1.5) target *= 0.985; // off-line is slower
+    if (Math.abs(this.offset + this.bias) > 1.5) target *= 0.985; // off-line is slower
+    target *= 1 - 0.014 * Math.min(4.5, Math.abs(this.bias));        // player-chosen line: corner with margin
     if (ahead && aheadGap < 12 && Math.abs(this.offset - this.targetOffset) > 0.8) target = Math.min(target, ahead.u - 0.5);
     if (car.offTrack) target = Math.min(target, 45);
     // look ahead for the tightest braking requirement
