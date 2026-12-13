@@ -6,6 +6,12 @@ import { PitStops, tyreLife, tyreGrip, pickCompound, COMPOUND_ORDER } from './pi
 
 const DRIVER_NAMES = ['YOU', 'M. Laurent', 'K. Varga', 'D. Okafor', 'S. Lindqvist', 'R. Moreau', 'T. Brandt', 'L. Ferraz', 'J. Novak', 'A. Haddad'];
 
+// worth a stop: a puncture, or a wing that costs real time (AI: only when it's bad)
+export function needsRepair(D, ai = false) {
+  if (!D) return false;
+  return D.punct.some(Boolean) || D.fw > (ai ? 0.4 : 0.15) || D.rw > (ai ? 0.4 : 0.15);
+}
+
 export class Race {
   constructor(scene, track, opts) {
     this.scene = scene; this.track = track;
@@ -29,7 +35,7 @@ export class Race {
       const teamIdx = isPlayer ? opts.playerTeam : (ai + 1 + (ai + 1 >= opts.playerTeam + 1 ? 0 : 0)) % TEAMS.length;
       const team = TEAMS[isPlayer ? opts.playerTeam : this.pickTeam(ai, opts.playerTeam)];
       void teamIdx;
-      const phys = new CarPhysics(track, { autoGear: isPlayer ? opts.autoGear : true, abs: isPlayer ? opts.abs : true, tc: isPlayer ? opts.tc : true, steerAssist: isPlayer ? opts.steerAssist : false });
+      const phys = new CarPhysics(track, { autoGear: isPlayer ? opts.autoGear : true, abs: isPlayer ? opts.abs : true, tc: isPlayer ? opts.tc : true, steerAssist: isPlayer ? opts.steerAssist : false, damage: opts.damage === 'on' });
       if (opts.mode === 'practice' && !isPlayer) phys.place(track.startS - 400 - ai * 300, track.gridD(ai));
       else phys.place(track.gridS(slot), track.gridD(slot));
       const compound = isPlayer ? 'medium' : COMPOUND_ORDER[(slot * 7) % 3];
@@ -99,9 +105,20 @@ export class Race {
     if (racing) this.raceTime += dt;
     // pit stops: AI calls, then the cars in the pit lane are moved along it
     if (racing && this.opts.mode === 'race') for (const c of this.cars) {
-      if (c.isPlayer || c.pit || c.boxRequest || c.finished) continue;
+      if (c.pit || c.boxRequest || c.finished) continue;
+      if (c.isPlayer) { // on autopilot the car boxes by itself for a new wing or a flat tyre
+        if (c.autopilotOn && c.lap < this.totalLaps && needsRepair(c.phys.damage)) c.boxRequest = this.suggestCompound(c);
+        continue;
+      }
       if (c.stops === 0 && c.strategy && c.lap === c.strategy.lap) c.boxRequest = c.strategy.compound;
       else if (c.tyre.wear > 1.1 && c.lap < this.totalLaps) c.boxRequest = this.suggestCompound(c);
+      else if (c.lap < this.totalLaps && needsRepair(c.phys.damage, true)) c.boxRequest = this.suggestCompound(c);
+    }
+    // damage: messages for the player, debris for everyone
+    for (const c of this.cars) {
+      const D = c.phys.damage; if (!D || !D.events.length) continue;
+      for (const e of D.events) this.events.push({ type: 'damage', car: c, ...e });
+      D.events.length = 0;
     }
     for (const c of this.cars) { const d = c.ai || c.autopilot; if (d) d.wantPit = !!c.boxRequest; }
     this.pits.update(dt, racing);
@@ -285,6 +302,15 @@ export class Race {
   fitTyres(c, compound) {
     c.tyre = { compound, wear: 0, warm: 0.97 };
     c.used.add(compound); c.stops++;
+    const D = c.phys.damage;
+    if (D) D.punct.fill(false); // new tyres: punctures fixed
+  }
+  // at the stop: new front wing / rear wing (the suspension and the engine stay as they are)
+  repair(c) {
+    const D = c.phys.damage; if (!D) return;
+    if (D.fw > 0.05) D.fw = 0;
+    if (D.rw > 0.05) D.rw = 0;
+    D.events.push({ part: 'repaired' });
   }
   // classification: finishers by time incl. penalties, then the rest by position
   classification() {

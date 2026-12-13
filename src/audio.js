@@ -1,4 +1,4 @@
-// Synthesised audio: turbo-hybrid V6 engine, tyres, wind, kerbs, impacts, nearby opponents.
+// Synthesised audio: turbo-hybrid V6 engine, tyres, wind, kerbs, impacts, nearby opponents, the crowd.
 export class AudioEngine {
   constructor() {
     this.ctx = null;
@@ -47,6 +47,8 @@ export class AudioEngine {
     this.gravelGain = ctx.createGain(); this.gravelGain.gain.value = 0;
     gn.connect(gf).connect(this.gravelGain).connect(this.master); gn.start();
 
+    this.makeCrowd();
+
     // ---- opponents (3 nearest, spatialised) ----
     for (let i = 0; i < 3; i++) {
       const pan = ctx.createPanner();
@@ -55,6 +57,73 @@ export class AudioEngine {
       const v = this.makeEngineVoice(pan, 0.55);
       v.pan = pan;
       this.others.push(v);
+    }
+  }
+
+  // ---- crowd: a murmur that swells into a roar, applause, air horns and whistles, from the nearest stand ----
+  makeCrowd() {
+    const ctx = this.ctx;
+    const pan = this.crowdPan = ctx.createPanner();
+    pan.panningModel = 'equalpower'; pan.distanceModel = 'inverse'; pan.refDistance = 30; pan.rolloffFactor = 1.1; pan.maxDistance = 2000;
+    this.crowdOut = ctx.createGain(); this.crowdOut.gain.value = 0;
+    this.crowdOut.connect(pan).connect(this.master);
+    // voices: noise through three vocal formants, each slowly swelling on its own (thousands of people talking)
+    this.crowdF = [[380, 1.1, 0.5], [950, 1.3, 0.35], [2300, 2.2, 0.16]].map(([f, q, g], k) => {
+      const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q;
+      const amp = ctx.createGain(); amp.gain.value = g;
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 0.21 + k * 0.17;
+      const depth = ctx.createGain(); depth.gain.value = g * 0.35; lfo.connect(depth).connect(amp.gain); lfo.start();
+      src.connect(bp).connect(amp).connect(this.crowdOut); src.start(0, Math.random() * 2);
+      return { bp, f };
+    });
+    // applause: a loop of thousands of short hand claps
+    const sr = ctx.sampleRate, len = sr * 3, buf = ctx.createBuffer(1, len, sr), d = buf.getChannelData(0);
+    for (let k = 0; k < 3 * 900; k++) {
+      const at = (Math.random() * len) | 0, a = 0.15 + Math.random() * 0.85, dur = (0.004 + Math.random() * 0.006) * sr;
+      for (let i = 0; i < dur && at + i < len; i++) d[at + i] += (Math.random() * 2 - 1) * a * Math.exp(-i / (dur * 0.3));
+    }
+    const ap = ctx.createBufferSource(); ap.buffer = buf; ap.loop = true;
+    const hp = ctx.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 1800; hp.Q.value = 0.6;
+    this.clapGain = ctx.createGain(); this.clapGain.gain.value = 0;
+    ap.connect(hp).connect(this.clapGain).connect(this.crowdOut); ap.start();
+    // far-away circuit ambience, everywhere
+    const amb = ctx.createBufferSource(); amb.buffer = this.noiseBuf; amb.loop = true;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700;
+    this.ambGain = ctx.createGain(); this.ambGain.gain.value = 0;
+    amb.connect(lp).connect(this.ambGain).connect(this.master); amb.start();
+  }
+
+  // level 0..1 (calm → roaring), pos: the nearest stand
+  crowd(level, pos) {
+    if (!this.ctx || !this.crowdOut) return;
+    const t = this.ctx.currentTime;
+    this.crowdOut.gain.setTargetAtTime(0.1 + 0.6 * level, t, level > this.crowdLevel ? 0.25 : 1.2);
+    this.clapGain.gain.setTargetAtTime(Math.max(0, level - 0.35) * 1.1, t, 0.4);
+    this.crowdF.forEach(v => v.bp.frequency.setTargetAtTime(v.f * (1 + 0.35 * level), t, 0.5));
+    this.ambGain.gain.setTargetAtTime(0.012 + 0.02 * level, t, 1);
+    this.crowdLevel = level;
+    if (pos && this.crowdPan.positionX) {
+      this.crowdPan.positionX.setTargetAtTime(pos.x, t, 0.3); this.crowdPan.positionY.setTargetAtTime(pos.y, t, 0.3); this.crowdPan.positionZ.setTargetAtTime(pos.z, t, 0.3);
+    }
+  }
+
+  // an air horn (two detuned reeds) or a whistle, from the crowd
+  crowdCall(kind = 'horn', delay = 0) {
+    if (!this.ctx || !this.crowdOut) return;
+    const ctx = this.ctx, t = ctx.currentTime + delay;
+    const g = ctx.createGain(); g.connect(this.crowdOut);
+    if (kind === 'horn') {
+      const dur = 0.5 + Math.random() * 0.7, f = 380 + Math.random() * 120;
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.09, t + 0.03); g.gain.setValueAtTime(0.09, t + dur); g.gain.exponentialRampToValueAtTime(0.001, t + dur + 0.15);
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2200; lp.connect(g);
+      for (const k of [1, 1.26]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f * k; o.connect(lp); o.start(t); o.stop(t + dur + 0.2); }
+    } else {
+      const dur = 0.35 + Math.random() * 0.4, f = 2500 + Math.random() * 700;
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.05, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      const o = ctx.createOscillator(); o.frequency.value = f;
+      const vib = ctx.createOscillator(); vib.frequency.value = 28; const vd = ctx.createGain(); vd.gain.value = 120; vib.connect(vd).connect(o.frequency);
+      o.connect(g); o.start(t); o.stop(t + dur + 0.05); vib.start(t); vib.stop(t + dur + 0.05);
     }
   }
 

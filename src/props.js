@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { SURF } from './track.js';
 import { TEAMS as SIGN_TEAMS } from './car.js';
+import { buildLivingCrowd, animateLiteCrowd } from './crowd.js';
 
 const BASE = `${(import.meta.env?.BASE_URL ?? "/")}assets/props/`;
 const IDS = ['racepack', 'tecpro', 'garage', 'safetycar', 'crowd', 'crew'];
@@ -118,11 +119,12 @@ export function buildProps(scene, track, quality, scenery) {
   const tmp = new THREE.Vector3();
   return {
     group: root,
+    crowdUniforms: realCrowd?.uniforms || null,
     // VR: the scanned crowd (~600 triangles a person, thousands of them, drawn once per eye) is swapped
     // for the light procedural one from scenery.js
     setLiteCrowd(lite) {
       const c = scenery?.userData.crowd;
-      if (realCrowd) realCrowd.forEach(im => { im.visible = !lite; });
+      if (realCrowd) realCrowd.meshes.forEach(im => { im.visible = !lite; });
       if (c) {
         c.bodies.visible = c.heads.visible = !lite && !realCrowd;
         c.lite.forEach(im => { im.visible = lite; });
@@ -298,43 +300,13 @@ function buildSafetyCar(root, track, scenery) {
   root.add(holder);
 }
 
-// grandstand crowd: the animated characters frozen in a standing pose, instanced on the terraces
+// grandstand crowd: the scanned characters re-posed and animated on the GPU (see crowd.js)
 function buildCrowd(root, scenery) {
-  const crowd = scenery?.userData.crowd; if (!crowd) return;
-  const gl = G.crowd;
-  const mixer = new THREE.AnimationMixer(gl.scene);
-  if (gl.animations[0]) { mixer.clipAction(gl.animations[0]).play(); mixer.setTime(0.32); }
-  gl.scene.updateMatrixWorld(true);
-  const chars = [];
-  const v = new THREE.Vector3();
-  gl.scene.traverse(o => {
-    if (!o.isSkinnedMesh) return;
-    o.skeleton.update();
-    const src = o.geometry, n = src.attributes.position.count, out = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { o.getVertexPosition(i, v); v.applyMatrix4(o.matrixWorld); out.set([v.x, v.y, v.z], i * 3); }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(out, 3));
-    if (src.attributes.uv) geo.setAttribute('uv', src.attributes.uv.clone());
-    if (src.index) geo.setIndex(src.index.clone());
-    geo.computeVertexNormals(); geo.computeBoundingBox();
-    const b = geo.boundingBox, h = b.max.y - b.min.y, c = b.getCenter(new THREE.Vector3());
-    geo.translate(-c.x, -b.min.y, -c.z);
-    const k = 1.72 / h; geo.scale(k, k, k);
-    geo.rotateY(-Math.PI / 2); // characters face +z; the terraces face local -x (towards the track)
-    chars.push({ geo, mat: o.material });
-  });
-  if (!chars.length) return null;
-  const mat = chars[0].mat.clone(); mat.roughness = 0.85;
-  const lists = chars.map(() => []);
+  const crowd = scenery?.userData.crowd; if (!crowd) return null;
   const off = new THREE.Matrix4().makeTranslation(-0.27, 0, 0); // stand at the front of the step, not in the seat
-  crowd.base.forEach(m => lists[(rng() * chars.length) | 0].push(m.clone().multiply(off)));
-  const meshes = chars.map((c, k) => {
-    const im = new THREE.InstancedMesh(c.geo, mat, lists[k].length);
-    lists[k].forEach((m, i) => im.setMatrixAt(i, m));
-    im.receiveShadow = true; im.computeBoundingSphere();
-    root.add(im);
-    return im;
-  });
+  const living = buildLivingCrowd(root, G.crowd, crowd.base.map(m => m.clone().multiply(off)), crowd.rng);
+  if (!living) return null;
   crowd.bodies.visible = crowd.heads.visible = false;
-  return meshes;
+  animateLiteCrowd(crowd.lite, living.uniforms);
+  return living;
 }

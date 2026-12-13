@@ -1,5 +1,6 @@
 // DOM HUD + steering wheel display + track map.
 import { CAR } from './physics.js';
+import { drawDamage, damageLevel } from './damage.js';
 import { COMPOUNDS } from './pitlane.js';
 
 const tyreChip = c => `<span class="tyre" style="--tc:${COMPOUNDS[c].color}">${COMPOUNDS[c].letter}</span>`;
@@ -105,6 +106,13 @@ export class HUD {
       const rows = race.order.map((c, i) => `<div class="${c.isPlayer ? 'me' : ''}"><b>${i + 1}</b><i style="background:${c.team.base}"></i>${c.name}${c.pit ? ' <span class="pit">PIT</span>' : ''}${tyreChip(c.tyre.compound)}</div>`).join('');
       if (rows !== this.lastTower) { this.$('tower').innerHTML = rows; this.lastTower = rows; }
     } else this.$('tower').innerHTML = '';
+    // damage diagram (damage on, and something is broken)
+    const D = p.damage, dm = this.$('dmg');
+    if (D && damageLevel(D) > 0.02) {
+      dm.style.display = 'block';
+      const dc = dm.getContext('2d'); dc.clearRect(0, 0, dm.width, dm.height);
+      drawDamage(dc, D, dm.width / 2, dm.height / 2, 28);
+    } else if (dm.style.display !== 'none') dm.style.display = 'none';
     // map
     const c = this.mapCtx;
     c.clearRect(0, 0, this.map.width, this.map.height);
@@ -172,6 +180,8 @@ export class HUD {
       ctx.fillRect(66, 116, 64, 26);
       ctx.fillStyle = '#000'; ctx.font = 'bold 15px Arial'; ctx.textAlign = 'center'; ctx.fillText(pc.pit ? 'PIT' : 'BOX', 98, 130);
     }
+    // damage, small, under the lap time (also seen in VR)
+    if (p.damage && damageLevel(p.damage) > 0.02) drawDamage(ctx, p.damage, W / 2, 150, 4.2);
     tex.needsUpdate = true;
   }
 

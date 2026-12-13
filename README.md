@@ -40,7 +40,7 @@ npm run quest:usb    # Meta Quest over USB instead of Wi-Fi (see below)
 ```
 
 In the menu pick the mode, laps, opponents, AI level, start position, **driving mode** (Manual / Assisted /
-Autopilot), assists, graphics and your team, then **Start** — or **Enter VR** on a headset.
+Autopilot), **damage** (Off / Realistic), assists, graphics and your team, then **Start** — or **Enter VR** on a headset.
 
 ### Real 2026 cars and trackside models (optional, not included in this repo)
 
@@ -87,7 +87,7 @@ Code changes are picked up live: reload the page in the headset.
 ### In the headset
 
 - **VR menu**: you sit in your car on the grid with the menu in front of you — driving mode, race/practice,
-  laps, opponents, AI level, steering, team, graphics. Point with either controller (laser) and pull the
+  laps, opponents, AI level, damage, steering, team, graphics. Point with either controller (laser) and pull the
   trigger to select, then **START**.
 - **Y** pauses: resume, restart, main menu, driving and steering modes (also mid-race), recenter, exit VR, and
   a reminder of every button.
@@ -127,8 +127,8 @@ index finger curls with the trigger, the other fingers with the grip.
 ### Performance on a standalone Quest
 
 The headset draws every frame twice (once per eye) on a phone-class GPU, so in VR the game switches to a
-lighter profile, restored when you leave VR: a low-poly crowd (~30 triangles per spectator instead of
-~600), shadows from the cars only, detailed pit garages only when close, pit crews drawn only within 90 m,
+lighter profile, restored when you leave VR: a low-poly crowd (~60 triangles per spectator instead of
+~600, still cheering and waving flags), shadows from the cars only, detailed pit garages only when close, pit crews drawn only within 90 m,
 72 Hz, fixed foveation, mirrors updated every third frame, no hidden 2D HUD work. A typical frame drops from
 5–7 M triangles / up to ~900 draw calls to about 1–1.8 M / 250–430. Use **Medium** or **Low** graphics on
 a Quest.
@@ -162,6 +162,19 @@ Cameras, as in the F1 games: **1** cockpit · **2** T-cam (above the roll hoop) 
   weight transfer, downforce & drag (≈ 4.5 g in fast corners, ~345 km/h top speed),
   8-speed gearbox with torque curve and rev limiter, ABS / TC / auto-gear assists,
   DRS, slipstream and dirty air, surface grip (kerbs, grass, gravel), wall and car collisions.
+- **Damage** (menu → *Damage: Realistic*; `src/physics.js`, `src/damage.js`): every wall or car contact is
+  graded by its closing speed and where it hits — nose, front corner, side, rear corner, from behind:
+  - **front wing / nose**: less front downforce → understeer; past ~95 % it's gone, nose included;
+  - **rear wing**: less rear downforce (oversteer) and less drag;
+  - **suspension** (per corner): bent — the car pulls to one side, that tyre grips less, the wheel shows camber;
+  - **puncture**: the corner drops onto the rim (sparks), very little grip there;
+  - **engine** (big hits only): power loss, smoke.
+
+  Carbon debris flies off and stays on the track. A diagram of the car in the HUD (and on the steering-wheel
+  display, so also in VR) shows what's broken, and the race engineer tells you when it's worth a stop.
+  At the pit stop new tyres fix punctures, a new nose takes ~5 s and a rear wing ~10 s; the suspension and the
+  engine stay as they are. The AI cars take damage too, drive around it with more margin, and box for a new
+  wing or a flat tyre (so does your car on autopilot).
 - **AI drivers** (`src/ai.js`): minimum-curvature racing line + speed profile computed from the
   same physics, pure-pursuit steering, overtaking/defending offsets, DRS use, recovery. The same driver
   powers the player's **Autopilot** and **Assisted** modes (in Assisted it follows the line shifted by the
@@ -173,14 +186,22 @@ Cameras, as in the F1 games: **1** cockpit · **2** T-cam (above the roll hoop) 
   compound: soft / medium / hard / cancel), or just drive into the pit entry. The car is then driven through the
   lane for you, like in the F1 games, while a 16-person crew comes out of the garage, jacks the car up, swaps the
   four wheels with wheel guns and releases it on a green light (≈ 2–2.5 s; the AI crews sometimes fumble a wheel nut).
+  The jack men wait clear of the car's path and step in once it has stopped.
   Outside views cut to a camera on the box. Tyres wear (scaled to the race length, like the F1 games) and new
   ones are a little cold; a race needs two different compounds (+30 s otherwise). Each AI driver plans one stop.
 - **Graphics**: procedural circuit (original layout, 3.33 km, elevation changes), PBR materials,
   procedural textures (asphalt, grass, gravel, kerbs, carbon), rubbered-in racing line, physical
   sky + image-based lighting, shadows, bloom, tyre smoke, titanium skid sparks, glowing brakes,
   working rear-view mirrors, steering-wheel display, G-force head movement.
+- **Crowd** (`src/crowd.js`): the scanned spectators are re-posed into standing loops and animated on the GPU
+  (baked vertex animation, one instanced draw per character). Calm, they chat, film with their phone, cross
+  their arms or lean on the railing; when the cars pass in front of them, at lights out, on overtakes, a lost
+  wing or the finish, they jump, clap, wave and raise their arms. About half wear team colours, some wave team
+  flags.
 - **Audio**: synthesised turbo-hybrid V6 (harmonics follow RPM), turbo whine, lift-off pops,
-  tyre squeal, kerb rumble, wind, gravel, spatialised opponents.
+  tyre squeal, kerb rumble, wind, gravel, spatialised opponents. The crowd is heard from the nearest grandstand:
+  a murmur of voices that swells into a roar as the cars come by, applause, air horns and whistles (lots of them
+  at lights out and at the flag).
 
 ## 2026 F1 car models
 
@@ -204,7 +225,7 @@ Free Sketchfab models, all **CC Attribution 4.0** (credit shown in the menu too)
 |---|---|---|
 | Race Track Assets Pack | alex20010804 | tyre walls with belt covers, 200/150/100/50 m brake boards, cones |
 | TECPRO Barriers | DylanJade3D | TecPro blocks on asphalt run-offs |
-| Low Detail Animated Crowd | shahriyarshahrabi | grandstand spectators (posed, instanced) |
+| Low Detail Animated Crowd | shahriyarshahrabi | grandstand spectators (re-posed, GPU-animated, team shirts) |
 | 2021 Aston Martin Vantage F1 Safety Car | sohyalebret | safety car parked at the pit exit |
 | F1 Pit Garage | xabokhlo | garage furniture (tyre racks, tool chests, jacks…) |
 | Rider | syedabbas0815 | pit crew: racing suit + helmet, re-coloured per team and posed bone by bone |
@@ -249,13 +270,16 @@ src/scenery.js     grandstands, pits, start lights, trees, hills
 src/car.js         teams + procedural fallback car
 src/realcar.js     real 2026 car models: wheel/steering split, LOD, mirrors, cockpit eye point
 src/props.js       trackside models: tyre walls, TecPro, brake boards, garages, safety car, crowd
-src/physics.js     vehicle dynamics
+src/crowd.js       living crowd: procedural poses baked to vertex animation, cheering, team shirts, flags
+src/physics.js     vehicle dynamics, collision damage model
+src/damage.js      visible damage (lost wings, camber, punctures) and the damage diagram
 src/ai.js          AI driver
 src/race.js        race management, player driving modes (manual / assisted / autopilot)
 src/pitlane.js     pit lane, tyres & wear, pit stops (car on rails, animated crew, wheel change)
 src/crew.js        rigged pit crew posed procedurally, team-coloured suits
 src/input.js       keyboard / gamepad / WebXR controllers (thumbstick or two-handed wheel)
-src/audio.js       engine & effects synthesis
+src/audio.js       engine, effects and crowd synthesis
+src/effects.js     tyre smoke, sparks, carbon debris
 src/hud.js         HUD, track map, wheel display
 tools/             headless physics & race tests (node tools/racetest.mjs)
 ```
