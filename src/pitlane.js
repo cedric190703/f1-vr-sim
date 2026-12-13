@@ -234,6 +234,7 @@ function cloneLite(o) {
   return c;
 }
 
+const _far = new THREE.Vector3();
 const crewColours = team => {
   const suit = new THREE.Color(team.base);
   return [suit, suit.clone().multiplyScalar(0.78), new THREE.Color(team.accent)];
@@ -243,6 +244,8 @@ export class PitStops {
   constructor(scene, track, race, teams) {
     this.scene = scene; this.track = track; this.race = race; this.P = track.pit;
     this.group = new THREE.Group(); this.group.name = 'pitstops';
+    // VR sets these: crews farther than crewRange from the viewer are not drawn (a crew is ~20 animated characters)
+    this.viewer = null; this.crewRange = Infinity;
     scene.add(this.group);
     this.crew = null;
     const model = crewModel();
@@ -528,6 +531,9 @@ export class PitStops {
       if (!st.props) this.makeProps(st);
       st.props.deployT += dt;
       if (!st.crewBack && ((st.phase === 'out' && st.r > st.sb + 14) || !st.car.pit)) st.crewBack = st.time;
+      const far = this.viewer && this.crewRange < Infinity && this.boxPoint(st, 0, 0, 0, _far).distanceToSquared(this.viewer) > this.crewRange * this.crewRange;
+      st.props.group.visible = !far;
+      if (far) continue;
       this.animateCrew(st, dt);
     }
     cr.end();

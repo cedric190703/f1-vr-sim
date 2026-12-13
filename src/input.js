@@ -117,11 +117,19 @@ export class Input {
           if (this.edge(id, 'up', (gp.axes[3] || 0) < -0.85)) this.edges.add('box'); // stick pushed up
         }
       }
-      if (anyActive) this.source = 'xr';
+      const wheel = this.settings.vrSteer === 'wheel' ? this.xrWheel : null; // set each frame from the hands' poses
+      if (anyActive || (wheel !== null && wheel !== undefined && this.source !== 'gamepad')) this.source = 'xr';
       if (this.source === 'xr') {
         const dz = 0.08;
         let st = Math.abs(stx) < dz ? 0 : Math.sign(stx) * (Math.abs(stx) - dz) / (1 - dz);
-        s.steer = Math.sign(st) * Math.pow(Math.abs(st), 1.5);
+        st = Math.sign(st) * Math.pow(Math.abs(st), 1.5);
+        if (wheel !== null && wheel !== undefined && st === 0) {
+          // two hands on an imaginary wheel: 1:1 with the in-car wheel, light smoothing for tracking jitter
+          const w = Math.abs(wheel) < 0.015 ? 0 : wheel;
+          this.wheelSm = (this.wheelSm ?? w) + (w - (this.wheelSm ?? w)) * Math.min(1, dt * 25);
+          st = this.wheelSm;
+        } else this.wheelSm = st;
+        s.steer = st;
         s.throttle = rt; s.brake = lt;
       }
     }

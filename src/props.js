@@ -113,14 +113,27 @@ export function buildProps(scene, track, quality, scenery) {
   }
   if (G.garage) buildGarages(root, track, scenery, lod);
   if (G.safetycar) buildSafetyCar(root, track, scenery);
-  if (G.crowd) buildCrowd(root, scenery);
+  const realCrowd = G.crowd ? buildCrowd(root, scenery) : null;
   scene.add(root);
   const tmp = new THREE.Vector3();
   return {
     group: root,
+    // VR: the scanned crowd (~600 triangles a person, thousands of them, drawn once per eye) is swapped
+    // for the light procedural one from scenery.js
+    setLiteCrowd(lite) {
+      const c = scenery?.userData.crowd;
+      if (realCrowd) realCrowd.forEach(im => { im.visible = !lite; });
+      if (c) {
+        c.bodies.visible = c.heads.visible = !lite && !realCrowd;
+        c.lite.forEach(im => { im.visible = lite; });
+      }
+    },
+    // VR: the detailed pit garages only when close
+    lodScale: 1,
     update(camera) {
       camera.getWorldPosition(tmp);
-      for (const l of lod) l.obj.visible = tmp.distanceToSquared(l.centre) < l.range * l.range;
+      const k = this.lodScale;
+      for (const l of lod) l.obj.visible = tmp.distanceToSquared(l.centre) < l.range * l.range * k * k;
     },
   };
 }
@@ -310,16 +323,18 @@ function buildCrowd(root, scenery) {
     geo.rotateY(-Math.PI / 2); // characters face +z; the terraces face local -x (towards the track)
     chars.push({ geo, mat: o.material });
   });
-  if (!chars.length) return;
+  if (!chars.length) return null;
   const mat = chars[0].mat.clone(); mat.roughness = 0.85;
   const lists = chars.map(() => []);
   const off = new THREE.Matrix4().makeTranslation(-0.27, 0, 0); // stand at the front of the step, not in the seat
   crowd.base.forEach(m => lists[(rng() * chars.length) | 0].push(m.clone().multiply(off)));
-  chars.forEach((c, k) => {
+  const meshes = chars.map((c, k) => {
     const im = new THREE.InstancedMesh(c.geo, mat, lists[k].length);
     lists[k].forEach((m, i) => im.setMatrixAt(i, m));
     im.receiveShadow = true; im.computeBoundingSphere();
     root.add(im);
+    return im;
   });
   crowd.bodies.visible = crowd.heads.visible = false;
+  return meshes;
 }

@@ -7,7 +7,8 @@
     "dev": "vite --host",
     "build": "vite build",
     "preview": "vite preview --host",
-    "dev:vr": "HTTPS=1 vite --host"
+    "dev:vr": "HTTPS=1 vite --host --port 5443 --strictPort --bypass-lock",
+    "quest:usb": "adb reverse tcp:5173 tcp:5173 && echo 'Quest: open http://localhost:5173 in the Quest Browser (keep npm run dev running)'"
   },
   "dependencies": {
     "three": "^0.187.0"

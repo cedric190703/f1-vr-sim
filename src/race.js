@@ -43,7 +43,11 @@ export class Race {
         prevS: phys.q.s, sector: 0, lapValid: true, drsEligible: false, gapAhead: 0,
         tyre: { compound, wear: 0, warm: 1 }, used: new Set([compound]), stops: 0, penalty: 0, pit: null, boxRequest: null,
       };
-      if (isPlayer) { this.player = car; car.autopilot = new AIDriver(phys, track, 0.99, 99); phys.steerAssist = opts.steerAssist; phys.abs = opts.abs; phys.tc = opts.tc; phys.autoGear = opts.autoGear; }
+      if (isPlayer) {
+        this.player = car; car.autopilot = new AIDriver(phys, track, 0.99, 99);
+        phys.steerAssist = opts.steerAssist; phys.abs = opts.abs; phys.tc = opts.tc; phys.autoGear = opts.autoGear;
+        car.autopilotOn = opts.drive === 'auto';
+      }
       if (!isPlayer) ai++;
       car.startS = phys.q.s;
       // grid cars begin behind the line: lap counter starts at 0 and becomes 1 when crossing
@@ -114,10 +118,34 @@ export class Race {
       if (c.isPlayer) {
         if (c.autopilotOn || (c.finished && this.opts.mode === 'race')) {
           p.steerAssist = false; p.tc = true; p.abs = true;
+          c.autopilot.bias = 0; c.autopilot.skill = 0.99;
           c.autopilot.update(dt, this.cars.map(x => x.phys), racing);
         } else {
-          p.steerAssist = this.opts.steerAssist; p.tc = this.opts.tc; p.abs = this.opts.abs;
-          p.steer = playerInput.steer; p.throttle = playerInput.throttle; p.brake = playerInput.brake;
+          if (this.opts.drive === 'assist') {
+            // assisted: the autopilot steers along the racing line and brakes for the corners;
+            // the player's steering moves the car off the line (up to ~4.5 m each side, to overtake),
+            // the throttle sets how much of the AI's pace to use, the brake can only add braking
+            const ap = c.autopilot;
+            ap.skill = Math.min(0.99, this.opts.aiSkill + 0.02); // a touch quicker than the AI cars you chose
+            // how far off the line the player may take the car: fully on straights, less and less
+            // as the bend ahead gets sharper (off-line through a corner is a tighter curve than planned)
+            const tr = this.track; let kMax = 0;
+            for (let x = 0; x <= 90; x += 10) kMax = Math.max(kMax, Math.abs(tr.lineK[tr.idx(Math.round((p.q.s + x) / tr.ds))]));
+            const authority = Math.max(0.12, Math.min(1, 1 - (kMax - 0.002) / 0.008));
+            // smooth lane change: at most 2.5 m/s sideways (a sudden swerve at 250 km/h spins the car)
+            const want = playerInput.steer * 4.5 * authority - ap.bias;
+            ap.bias += Math.max(-2.5 * dt, Math.min(2.5 * dt, want));
+            ap.update(dt, this.cars.map(x => x.phys), racing);
+            p.steerAssist = false; p.tc = true; p.abs = true;
+            p.throttle = Math.min(p.throttle, playerInput.throttle);
+            // the car is starting to slide: lift completely until it gathers itself
+            if (Math.abs(p.v) / Math.max(5, Math.abs(p.u)) > 0.06) p.throttle = 0;
+            p.brake = Math.max(p.brake, playerInput.brake);
+          } else {
+            c.autopilot.bias = 0;
+            p.steerAssist = this.opts.steerAssist; p.tc = this.opts.tc; p.abs = this.opts.abs;
+            p.steer = playerInput.steer; p.throttle = playerInput.throttle; p.brake = playerInput.brake;
+          }
           // DRS: open on request inside an enabled zone; closes on braking
           const z = this.drsZones.find(z => this.inZone(p.q.s, z));
           const allowed = z && (this.opts.mode === 'practice' || c.drsEligible) && (this.state === 'racing') && c.lap >= 2 || (z && this.opts.mode === 'practice');

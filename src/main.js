@@ -26,6 +26,8 @@ import { Race } from './race.js';
 import { buildPitLane } from './pitlane.js';
 import { HUD, fmtTime } from './hud.js';
 import { Input } from './input.js';
+import { VRUI } from './vrui.js';
+import { DriverHands } from './hands.js';
 import { AudioEngine } from './audio.js';
 import { Effects } from './effects.js';
 import { TEAMS, EYE } from './car.js';
@@ -44,7 +46,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('apexgp.' + k, JSON.stringify(v)); } catch { /* ignore */ } },
 };
 const settings = Object.assign({
-  mode: 'race', laps: 3, opponents: 9, aiSkill: 0.945, grid: 'back', assists: ['abs', 'tc', 'auto', 'steer'], quality: 'high', team: 0,
+  mode: 'race', laps: 3, opponents: 9, aiSkill: 0.945, grid: 'back', assists: ['abs', 'tc', 'auto', 'steer'], quality: 'high', team: 0, vrSteer: 'stick', drive: 'manual',
 }, store.get('settings', {}));
 if (!(settings.team >= 0 && settings.team < TEAMS.length)) settings.team = 0;
 const params = new URLSearchParams(location.search);
@@ -65,7 +67,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType('local');
-renderer.xr.setFoveation(0.5);
+renderer.xr.setFoveation(1); // Quest fixed foveation: full-res centre, cheaper edges
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0xbcccdc, 0.00017);
@@ -165,7 +167,7 @@ function setupMirrors(model) {
 }
 let mirrorFrame = 0;
 function renderMirrors() {
-  if (!MIRROR.enabled || (mirrorFrame++ % 2)) return;
+  if (!MIRROR.enabled || (mirrorFrame++ % (renderer.xr.isPresenting ? 3 : 2))) return;
   const xrOn = renderer.xr.enabled;
   renderer.xr.enabled = false;
   const shadowAuto = renderer.shadowMap.autoUpdate;
@@ -188,6 +190,31 @@ function renderMirrors() {
 const input = new Input();
 const audio = new AudioEngine();
 const hud = new HUD(track);
+input.settings.vrSteer = settings.vrSteer;
+// in-headset menus, heads-up strip and laser pointers (the DOM overlays are not drawn inside VR)
+const vrui = new VRUI(renderer, xrRig, {
+  settings, quality: builtQuality,
+  setSetting(k, v) {
+    settings[k] = v;
+    if (k === 'vrSteer') input.settings.vrSteer = v;
+    if (k === 'drive') setDriveMode(v);
+    saveSettings(); syncMenuUI();
+    if (k === 'opponents' || k === 'grid' || k === 'team') newRace(true);
+  },
+  start() {
+    // a graphics change needs a reload, which leaves VR: come back to the menu and press Enter VR again
+    if (settings.quality !== builtQuality) { saveSettings(); location.reload(); return; }
+    audio.start(); startRace();
+  },
+  resume: () => setPaused(false),
+  restart: () => { setPaused(false); startRace(); },
+  toMenu: () => { if (audio.ctx) audio.ctx.resume(); toMenu(); },
+  exitVR: () => renderer.xr.getSession()?.end(),
+  recenter: () => recenterVR(),
+});
+hud.onMessage = (text, dur, cls) => vrui.message(text, dur, cls);
+// gloved hands: on the steering wheel while driving (VR and cockpit view), on the controllers in the VR menus
+const hands = new DriverHands(renderer, xrRig);
 let race = null;
 let mode = 'menu'; // menu | race | paused | results
 let camMode = store.get('camMode', 0);
@@ -214,7 +241,7 @@ function raceOptions(menuPreview = false) {
   const gridPos = settings.grid === 'pole' ? 0 : settings.grid === 'mid' ? Math.floor(total / 2) : total - 1;
   return {
     mode: menuPreview ? 'race' : settings.mode,
-    laps: settings.laps, opponents: opp, practiceAI: 3, aiSkill: settings.aiSkill, gridPos,
+    laps: settings.laps, opponents: opp, practiceAI: 3, aiSkill: settings.aiSkill, gridPos, drive: settings.drive,
     playerTeam: settings.team,
     abs: settings.assists.includes('abs'), tc: settings.assists.includes('tc'), autoGear: settings.assists.includes('auto'), steerAssist: settings.assists.includes('steer'),
   };
@@ -241,6 +268,7 @@ function attachCamera() {
   if (camera.parent) camera.parent.remove(camera);
   if (xrRig.parent) xrRig.parent.remove(xrRig);
   m.body.add(xrRig);
+  vrui.attach(m.body, EYE);
   const cm = CAM_MODES[camMode];
   if (renderer.xr.isPresenting) { xrRig.add(camera); camera.position.set(0, 0, 0); camera.rotation.set(0, 0, 0); m.driver.visible = false; return; }
   if (mode === 'menu') { scene.add(camera); m.driver.visible = true; return; }
@@ -358,14 +386,39 @@ vrBtn.onclick = async () => {
   try {
     const session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] });
     audio.start();
-    if (mode === 'menu') startRace();
+    vrPerformance(true);
     await renderer.xr.setSession(session);
+    // 72 Hz leaves the Quest more time per frame than 90/120 Hz
+    if (session.updateTargetFrameRate && session.supportedFrameRates?.includes(72)) session.updateTargetFrameRate(72).catch(() => {});
     input.xrSession = session;
     attachCamera();
+    // from the menu you sit in the car on the grid with the VR menu in front of you
+    vrui.open(mode === 'menu' ? 'main' : mode === 'paused' ? 'pause' : mode === 'results' ? 'results' : null, race);
     setTimeout(recenterVR, 600);
-    session.addEventListener('end', () => { input.xrSession = null; attachCamera(); });
-  } catch (e) { console.error(e); alert('Could not start VR: ' + e.message); }
+    session.addEventListener('end', () => { input.xrSession = null; input.xrWheel = null; vrui.open(null); vrPerformance(false); attachCamera(); });
+  } catch (e) { vrPerformance(false); console.error(e); alert('Could not start VR: ' + e.message); }
 };
+// The headset draws everything twice (one view per eye) on a phone-class GPU: lighten the scene while in VR.
+// The desktop look is restored on exit.
+const vrStaticCasters = [];
+function vrPerformance(on) {
+  if (on === !!vrPerformance.on) return;
+  vrPerformance.on = on;
+  props.setLiteCrowd(on);             // ~30 instead of ~600 triangles per spectator
+  props.lodScale = on ? 0.5 : 1;      // detailed garages only when close
+  // only the cars cast shadows (the static scenery's shadow pass alone can be hundreds of draw calls)
+  if (on) {
+    const carRoots = new Set(race ? race.cars.map(c => c.model.root) : []);
+    scene.traverse(o => {
+      if (!o.isMesh || !o.castShadow) return;
+      for (let a = o; a; a = a.parent) if (carRoots.has(a)) return;
+      vrStaticCasters.push(o); o.castShadow = false;
+    });
+  } else { vrStaticCasters.forEach(o => { o.castShadow = true; }); vrStaticCasters.length = 0; }
+  const size = on ? Math.min(Q.shadow, 2048) : Q.shadow;
+  if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  mirrorCams.forEach(c => { c.far = on ? 400 : 1500; c.updateProjectionMatrix(); });
+}
 function recenterVR() {
   if (!renderer.xr.isPresenting) return;
   // headset pose expressed in the rig's local frame
@@ -414,14 +467,21 @@ fetch(LOGO_BASE + 'manifest.json').then(r => r.ok ? r.json() : {}).then(m => {
     img.src = LOGO_BASE + m[t.model];
   });
 }).catch(() => {});
+// reflect settings in the DOM menu (also after changes made in the VR menu)
+function syncMenuUI() {
+  document.querySelectorAll('.seg').forEach(seg => {
+    const key = seg.dataset.opt, multi = seg.classList.contains('multi');
+    [...seg.children].forEach(b => b.classList.toggle('on', multi ? settings.assists.includes(b.dataset.v) : String(settings[key]) === b.dataset.v));
+  });
+  [...teamsEl.children].forEach((x, i) => { x.classList.toggle('on', i === settings.team); x.setAttribute('aria-pressed', i === settings.team); });
+  showTeamName(TEAMS[settings.team]);
+}
+syncMenuUI();
 document.querySelectorAll('.seg').forEach(seg => {
   const key = seg.dataset.opt;
   const multi = seg.classList.contains('multi');
   [...seg.children].forEach(b => {
     const v = b.dataset.v;
-    const cur = key === 'grid' ? settings.grid : settings[key];
-    if (multi) b.classList.toggle('on', settings.assists.includes(v));
-    else b.classList.toggle('on', String(cur) === v);
     b.onclick = () => {
       if (multi) {
         b.classList.toggle('on');
@@ -431,11 +491,20 @@ document.querySelectorAll('.seg').forEach(seg => {
         settings[key] = isNaN(+v) ? v : +v;
       }
       saveSettings();
+      if (key === 'drive') setDriveMode(settings.drive);
       if (key === 'opponents' || key === 'grid') newRace(true);
     };
   });
 });
 function saveSettings() { store.set('settings', settings); }
+// driving mode can change mid-race (VR pause menu)
+const DRIVE_LABEL = { manual: 'MANUAL DRIVING', assist: 'ASSISTED DRIVING', auto: 'AUTOPILOT ON' };
+function setDriveMode(v) {
+  if (!race) return;
+  race.opts.drive = v;
+  race.player.autopilotOn = v === 'auto';
+  if (mode === 'race' || mode === 'paused') hud.message(DRIVE_LABEL[v], 1.5);
+}
 
 document.getElementById('startBtn').onclick = () => {
   if (settings.quality !== builtQuality) { saveSettings(); store.set('autostart', true); location.reload(); return; }
@@ -446,6 +515,7 @@ function startRace() {
   menu.classList.add('hidden');
   hudEl.classList.toggle('hidden', hudHidden);
   mode = 'race';
+  vrui.open(null);
   newRace(false);
   chaseInit = false;
   if (race.opts.mode === 'practice') hud.message('PRACTICE SESSION', 2.5);
@@ -456,12 +526,14 @@ function toMenu() {
   document.getElementById('results').style.display = 'none';
   hudEl.classList.add('hidden');
   menu.classList.remove('hidden');
+  vrui.open('main');
   newRace(true);
 }
 function setPaused(p) {
   if (mode !== 'race' && mode !== 'paused') return;
   mode = p ? 'paused' : 'race';
   document.getElementById('pause').style.display = p ? 'flex' : 'none';
+  vrui.open(p ? 'pause' : null);
   if (audio.ctx) p ? audio.ctx.suspend() : audio.ctx.resume();
 }
 document.getElementById('resumeBtn').onclick = () => setPaused(false);
@@ -479,6 +551,7 @@ let acc = 0;
 let rumbleT = 0;
 const listener = { pos: new THREE.Vector3(), fwd: new THREE.Vector3() };
 let drsLatch = false;
+const crewViewer = new THREE.Vector3();
 
 function handleEvents() {
   for (const e of race.events) {
@@ -504,6 +577,9 @@ function frame() {
   clock.update();
   const dt = Math.min(0.05, clock.getDelta());
   const pc = race.player, p = pc.phys;
+  input.xrWheel = renderer.xr.isPresenting ? vrui.wheelAngle(pc.model.body) : null;
+  race.pits.crewRange = renderer.xr.isPresenting ? 90 : Infinity;
+  race.pits.viewer = camera.getWorldPosition(crewViewer);
   const st = input.update(dt, p.u);
   // edges
   if (input.consume('pause')) { if (mode === 'race') setPaused(true); else if (mode === 'paused') setPaused(false); }
@@ -515,7 +591,7 @@ function frame() {
     if (input.consume('up')) p.shift(1);
     if (input.consume('down')) p.shift(-1);
     if (input.consume('reset')) race.resetPlayer();
-    if (input.consume('autopilot')) { pc.autopilotOn = !pc.autopilotOn; hud.message(pc.autopilotOn ? 'AUTOPILOT ON' : 'AUTOPILOT OFF', 1.2); }
+    if (input.consume('autopilot')) { pc.autopilotOn = !pc.autopilotOn; hud.message(pc.autopilotOn ? 'AUTOPILOT ON' : race.opts.drive === 'assist' ? 'AUTOPILOT OFF · ASSISTED' : 'AUTOPILOT OFF', 1.2); }
     if (input.consume('drsToggle')) drsLatch = true;
     if (input.consume('box')) {
       const b = race.cycleBox(pc);
@@ -548,7 +624,7 @@ function frame() {
       rumbleT = 0.06;
     }
     for (const c of race.cars) { c.phys.impact = 0; }
-    if (resultsTimer > 0) { resultsTimer -= dt; if (resultsTimer <= 0 && race.opts.mode === 'race') { mode = 'results'; hud.showResults(race, toMenu); } }
+    if (resultsTimer > 0) { resultsTimer -= dt; if (resultsTimer <= 0 && race.opts.mode === 'race') { mode = 'results'; hud.showResults(race, toMenu); vrui.open('results', race); } }
   } else if (mode === 'results') {
     // keep the race running in the background under autopilot
     race.update(dt, st);
@@ -565,8 +641,11 @@ function frame() {
   updateCamera(dt, st.lookBack);
   updateSun();
   // HUD
-  if (mode === 'race' || mode === 'results') hud.update(dt, race, input.source === 'gamepad' ? '🎮 ' + (input.isWheel ? 'Wheel' : 'Gamepad') : input.source === 'xr' ? 'VR controllers' : '⌨ Keyboard');
+  if ((mode === 'race' || mode === 'results') && !renderer.xr.isPresenting) hud.update(dt, race, input.source === 'gamepad' ? '🎮 ' + (input.isWheel ? 'Wheel' : 'Gamepad') : input.source === 'xr' ? 'VR controllers' : '⌨ Keyboard');
   hud.drawWheel(pc.model, race, dt);
+  vrui.update(dt, race, mode, hudHidden);
+  const inVR = renderer.xr.isPresenting;
+  hands.update(race.player, { free: inVR && !!vrui.screen, show: inVR || (mode !== 'menu' && CAM_MODES[camMode] === 'cockpit' && !window.__f1?.freeCam) });
   // audio
   if (mode === 'race' || mode === 'results') {
     camera.getWorldPosition(listener.pos);
@@ -593,4 +672,4 @@ addEventListener('pointerdown', () => audio.ctx && audio.ctx.resume(), { once: t
 renderer.setAnimationLoop(frame);
 // expose for debugging
 import('./realcar.js').then(m => { window.__f1.cars = m.carTemplates; });
-window.__f1 = { race: () => race, track, renderer, scene, camera, setCam: i => { camMode = i; attachCamera(); chaseInit = false; }, CAM_MODES };
+window.__f1 = { race: () => race, track, renderer, scene, camera, vrui, props, vrPerformance, hands, setCam: i => { camMode = i; attachCamera(); chaseInit = false; }, CAM_MODES };

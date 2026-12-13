@@ -1,7 +1,9 @@
 # Apex GP — F1 simulator (browser demo, VR-ready)
 
 An open-wheel racing simulator running in the browser with Three.js — built to be driven
-from the cockpit, with a gamepad, and in a VR headset (WebXR).
+from the cockpit, with a gamepad, and in a VR headset (WebXR). On a Meta Quest the whole game is played
+from the headset with the Touch controllers: in-headset menus, two-handed steering, gloved hands on the
+wheel, and AI driving assists for when the corners come too fast.
 
 ![Cockpit view on the grid, start lights coming on](docs/screenshots/grid-cockpit.jpg)
 
@@ -33,8 +35,12 @@ from the cockpit, with a gamepad, and in a VR headset (WebXR).
 ```bash
 npm install
 npm run dev          # desktop: http://localhost:5173
-npm run dev:vr       # HTTPS on your LAN (needed by the Meta Quest browser for WebXR)
+npm run dev:vr       # Meta Quest: https://<your-computer-IP>:5443 (see "Play in VR" below)
+npm run quest:usb    # Meta Quest over USB instead of Wi-Fi (see below)
 ```
+
+In the menu pick the mode, laps, opponents, AI level, start position, **driving mode** (Manual / Assisted /
+Autopilot), assists, graphics and your team, then **Start** — or **Enter VR** on a headset.
 
 ### Real 2026 cars and trackside models (optional, not included in this repo)
 
@@ -53,16 +59,85 @@ node tools/fetch-logos.mjs                                   # 9 team logos → 
 
 For private, non-commercial use only — don't redistribute the downloaded models with their liveries.
 
-For a Meta Quest: run `npm run dev:vr`, open `https://<your-computer-IP>:5173` in the Quest
-Browser, accept the self-signed certificate warning, then press **Enter VR**.
-For PC VR (Quest Link / SteamVR): open `http://localhost:5173` in Chrome or Edge on the PC.
-Tip: use **Medium** or **Low** graphics on a standalone Quest.
+## Play in VR (Meta Quest)
+
+### Connect the headset
+
+**Over Wi-Fi (HTTPS)** — the Quest Browser only allows WebXR on a secure page:
+
+1. On the computer: `npm run dev:vr` and keep the terminal open (**Ctrl+C** stops it). It prints the address,
+   e.g. `Network: https://192.168.1.159:5443/` (on a Mac, `ipconfig getifaddr en0` also gives the IP).
+2. On the Quest, in the Quest Browser, open that **https://…:5443** address.
+3. The certificate is self-signed: tap **Advanced → Proceed to …** once.
+4. Press **Enter VR**.
+
+`dev:vr` uses its own port (5443), so it runs next to `npm run dev`. The Quest and the computer must be on the
+same network (not a guest Wi-Fi). If the page doesn't load at all, first try `http://<IP>:5173` from the Quest:
+if that fails too, it's the network — on recent macOS also allow your terminal / editor in
+**System Settings → Privacy & Security → Local Network**.
+
+**Over USB (no network, no certificate)** — enable developer mode on the Quest, plug it in and accept
+*Allow USB debugging*, keep `npm run dev` running, run `npm run quest:usb` (needs `adb`), then open
+`http://localhost:5173` in the Quest Browser. `localhost` counts as secure, so WebXR works without HTTPS.
+
+**PC VR** (Quest Link / Air Link / SteamVR): open `http://localhost:5173` in Chrome or Edge on the PC.
+
+Code changes are picked up live: reload the page in the headset.
+
+### In the headset
+
+- **VR menu**: you sit in your car on the grid with the menu in front of you — driving mode, race/practice,
+  laps, opponents, AI level, steering, team, graphics. Point with either controller (laser) and pull the
+  trigger to select, then **START**.
+- **Y** pauses: resume, restart, main menu, driving and steering modes (also mid-race), recenter, exit VR, and
+  a reminder of every button.
+- **Results** are shown in the headset at the end of the race; **Continue** goes back to the VR menu.
+- A **heads-up strip** above the nose shows position, lap, current and best lap, the gap to the car ahead, the
+  start lights and race messages (*LIGHTS OUT*, *BOX BOX*, pit stop time, *FINAL LAP*…). The steering-wheel
+  display shows gear, speed, DRS, tyres and the shift lights.
+- **Recenter** (right stick click, or from the menus) puts your head back at the driver's eye point.
+- Changing **Graphics** reloads the page, which leaves VR: press **Enter VR** again.
+
+### Driving modes
+
+Chosen in the menu, the VR menu or the VR pause menu — they can be changed mid-race:
+
+| Mode | You do | The AI does |
+|---|---|---|
+| **Manual** | everything | — |
+| **Assisted** | throttle (how much of the AI's pace you use), extra braking, and steering moves the car up to ~4.5 m off the racing line to overtake — fully on straights, less and less through corners | steering along the racing line, braking for the corners, catching slides |
+| **Autopilot** | watch | the whole race |
+
+The autopilot can also be toggled at any time with the **left grip** (VR), **O** (keyboard) or **X / □**
+(gamepad); turning it off returns to the chosen mode. In Assisted mode you are slightly quicker than the AI
+cars, so pick **Hard** or **Alien** AI if winning is too easy.
+
+### Steering in VR
+
+- **Thumbstick**: either stick steers.
+- **Hold the wheel (2 hands)**: hold the controllers like a steering wheel and turn them; the in-car wheel
+  follows your hands 1:1 (90° = full lock). Moving a thumbstick still overrides it.
+
+### Hands
+
+The driver's gloved hands (team colours) hold the steering-wheel grips and turn with the wheel while you
+drive — in VR and in the desktop cockpit view. When a VR menu is open they follow the Touch controllers: the
+index finger curls with the trigger, the other fingers with the grip.
+
+### Performance on a standalone Quest
+
+The headset draws every frame twice (once per eye) on a phone-class GPU, so in VR the game switches to a
+lighter profile, restored when you leave VR: a low-poly crowd (~30 triangles per spectator instead of
+~600), shadows from the cars only, detailed pit garages only when close, pit crews drawn only within 90 m,
+72 Hz, fixed foveation, mirrors updated every third frame, no hidden 2D HUD work. A typical frame drops from
+5–7 M triangles / up to ~900 draw calls to about 1–1.8 M / 250–430. Use **Medium** or **Low** graphics on
+a Quest.
 
 ## Controls
 
 | Action | Gamepad (Xbox / PS) | Keyboard | VR controllers |
 |---|---|---|---|
-| Steer | Left stick | ← → / A D | Thumbstick |
+| Steer (Assisted: move off the racing line) | Left stick | ← → / A D | Thumbstick, or both hands as a wheel |
 | Throttle / brake | RT / LT (analog) | ↑ / ↓ (W / S) | Right / left trigger |
 | Gear up / down | RB / LB | E / Q | A / X |
 | DRS | A / ✕ | Space | Right grip |
@@ -73,6 +148,7 @@ Tip: use **Medium** or **Low** graphics on a standalone Quest.
 | Reset car | View / Share | R | Left stick click |
 | Recenter VR view | Left stick click | V | Right stick click |
 | Pause | Menu / Options | Esc | Y |
+| Menus | mouse | mouse | point with a controller + trigger |
 
 Gamepad rumble reacts to kerbs, lock-ups, wheelspin and impacts.
 
@@ -87,7 +163,9 @@ Cameras, as in the F1 games: **1** cockpit · **2** T-cam (above the roll hoop) 
   8-speed gearbox with torque curve and rev limiter, ABS / TC / auto-gear assists,
   DRS, slipstream and dirty air, surface grip (kerbs, grass, gravel), wall and car collisions.
 - **AI drivers** (`src/ai.js`): minimum-curvature racing line + speed profile computed from the
-  same physics, pure-pursuit steering, overtaking/defending offsets, DRS use, recovery.
+  same physics, pure-pursuit steering, overtaking/defending offsets, DRS use, recovery. The same driver
+  powers the player's **Autopilot** and **Assisted** modes (in Assisted it follows the line shifted by the
+  player's steering, with a speed margin when off-line, and lifts as soon as the car starts to slide).
 - **Race control** (`src/race.js`): 5-light start, laps, positions, DRS detection (< 1 s),
   classification.
 - **Pit stops** (`src/pitlane.js`): a real pit lane on the main straight (entry road, pit wall, 80 km/h limit,
@@ -114,7 +192,9 @@ this project is for private, non-commercial use — don't publish or sell it wit
 - `node tools/fetch-cars.mjs` — downloads them (asks for your Sketchfab API token, hidden input) into `assets-src/cars/raw/`
 - `node tools/process-cars.mjs` — optimises them into `public/assets/cars/` (full model + LOD, WebP, meshopt)
 - At load time `src/realcar.js` splits the wheels (spin/steer), finds the steering wheel (rotates, live LCD),
-  maps the mirrors to the rear-view cameras and aligns everything with the physics.
+  maps the mirrors to the rear-view cameras and aligns everything with the physics. Parts that share the same
+  material are merged (the Haas and Williams come in ~70 pieces: ~100 → ~40 draw calls per car), and the AI
+  cars' steering wheels are only drawn on their close-up model.
 
 ## Trackside models
 
@@ -145,12 +225,22 @@ HDRI `kloofendal_48d_partly_cloudy_puresky`, textures `asphalt_track`, `leafy_gr
 `node tools/fetch-assets.mjs`. The trees are pre-rendered from 8 angles into impostor sprites
 (colour + normal maps), so thousands of them cost almost nothing yet are lit by the real sun.
 
+## Hand models
+
+The driver's hands are the WebXR **generic-hand** models from
+[@webxr-input-profiles/assets](https://github.com/immersive-web/webxr-input-profiles) (MIT, © 2019 Amazon,
+licence in `public/assets/hands/LICENSE.md`), shipped in `public/assets/hands/`. Their joints are independent
+bones meant for hand tracking, so `src/hands.js` curls the fingers itself (small forward-kinematics pass),
+places the hands with the WebXR grip-space convention and re-colours them as team gloves.
+
 URL options for testing: `?q=low|medium|high|ultra`, `?exp=0.62` (exposure), `?tm=aces|agx|neutral`, `?nobloom`, `?noao`.
 
 ## Project layout
 
 ```
 src/main.js        renderer, HDRI sky, post-processing, cameras, VR session, main loop
+src/vrui.js        in-headset menus, heads-up strip, laser pointers, two-handed wheel angle
+src/hands.js       driver's gloved hands (on the wheel, or on the VR controllers)
 src/assets.js      scanned texture / HDRI loading, PBR materials with anti-tiling
 src/impostor.js    billboard impostor trees (baked views, normal-mapped lighting)
 src/track.js       circuit geometry, queries, racing line, meshes
@@ -161,10 +251,10 @@ src/realcar.js     real 2026 car models: wheel/steering split, LOD, mirrors, coc
 src/props.js       trackside models: tyre walls, TecPro, brake boards, garages, safety car, crowd
 src/physics.js     vehicle dynamics
 src/ai.js          AI driver
-src/race.js        race management
+src/race.js        race management, player driving modes (manual / assisted / autopilot)
 src/pitlane.js     pit lane, tyres & wear, pit stops (car on rails, animated crew, wheel change)
 src/crew.js        rigged pit crew posed procedurally, team-coloured suits
-src/input.js       keyboard / gamepad / WebXR controllers
+src/input.js       keyboard / gamepad / WebXR controllers (thumbstick or two-handed wheel)
 src/audio.js       engine & effects synthesis
 src/hud.js         HUD, track map, wheel display
 tools/             headless physics & race tests (node tools/racetest.mjs)

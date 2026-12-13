@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAR } from './physics.js';
 
 const BASE = (import.meta.env?.BASE_URL ?? "/") + 'assets/cars/';
@@ -59,6 +60,29 @@ function subsetGeometry(geo, tris) {
   return g.toNonIndexed();
 }
 const box3 = new THREE.Box3();
+
+// Some models (Haas, Williams) split the body into ~70 meshes that only use ~18 different-looking materials:
+// merge the parts that look the same, so each car costs a few dozen draw calls instead of ~100
+// (it matters most in VR, where every draw call is made once per eye).
+const MAPS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap'];
+const matKey = m => [m.type, m.color?.getHexString(), m.emissive?.getHexString(), m.emissiveIntensity, m.roughness, m.metalness,
+  m.opacity, m.transparent, m.side, m.alphaTest, ...MAPS.map(k => { const t = m[k]; return t ? [t.source?.uuid || t.uuid, t.offset.x, t.offset.y, t.repeat.x, t.repeat.y, t.rotation, t.channel, t.wrapS, t.wrapT].join(':') : '-'; }),
+  m.clearcoat, m.clearcoatRoughness, m.transmission, m.sheen, m.ior, m.vertexColors].join('|');
+function mergeLookalikes(list, keep = []) {
+  const groups = new Map(), out = [];
+  for (const p of list) {
+    if (keep.includes(p) || !p.mat) { out.push(p); continue; }
+    const key = matKey(p.mat) + '#' + Object.keys(p.geo.attributes).sort().join(',') + (p.geo.index ? 'i' : 'n') + (p.disc ? 'd' : '');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(p);
+  }
+  for (const g of groups.values()) {
+    const merged = g.length > 1 ? mergeGeometries(g.map(p => p.geo)) : null;
+    if (merged) out.push({ ...g[0], geo: merged, name: g.map(p => p.name).join(' + ') });
+    else out.push(...g);
+  }
+  return out;
+}
 
 // ---------- template preparation ----------
 function prepare(scene, ref = null) {
@@ -215,9 +239,12 @@ function prepare(scene, ref = null) {
     cams = { tcam: new THREE.Vector3(0, hoopY + 0.13, eye.z - 0.42), nose: new THREE.Vector3(0, Math.max(0.5, noseY + 0.09), frontZ - 0.72), frontZ };
   }
 
-  // body: one geometry per material is what the model already has
-  body.forEach(p => { p.geo.computeBoundingSphere(); });
-  return { body, wheels, wheelParts, sw, mirrors, mirrorCam, eye, cams, rawWheels: raw };
+  // 8. one draw call per distinct material (the mirror glass keeps its own meshes: it gets the mirror texture)
+  const bodyMerged = mergeLookalikes(body, mirrors);
+  const wheelMerged = wheelParts.map(l => mergeLookalikes(l));
+  if (sw) sw.parts = mergeLookalikes(sw.parts, [sw.lcd]); // the LCD keeps its own mesh: it shows the live display
+  bodyMerged.forEach(p => { p.geo.computeBoundingSphere(); });
+  return { body: bodyMerged, wheels, wheelParts: wheelMerged, sw, mirrors, mirrorCam, eye, cams, rawWheels: raw };
 }
 
 // ---------- per-car instance ----------
@@ -260,7 +287,8 @@ export function buildRealCar(team, { player = false } = {}) {
     const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 160;
     display = { canvas, ctx: canvas.getContext('2d'), tex: new THREE.CanvasTexture(canvas) };
   }
-  body.add(steeringWheel);
+  // AI cars: the steering wheel (~10 small meshes) only on the close-up model, it can't be seen from further away
+  (player ? body : hiBody).add(steeringWheel);
 
   // wheels: steer group (front) > spin group > LOD(hi, lo)
   const wheels = [];
