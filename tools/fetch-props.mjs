@@ -10,6 +10,7 @@ export const PROPS = {
   crowd: '4fe76fdec12d456f9b0db06b45cc53d6',     // Low Detail Animated Crowd — shahriyarshahrabi
   safetycar: '7536711b006a425ba1125931c3fde75d', // 2021 Aston Martin Vantage F1 Safety Car — sohyalebret
   garage: '4fc3fcbab7bc45f688c69914e2ff2fdf',    // F1 Pit Garage — xabokhlo
+  crew: '7c5da195bf6a4323a37390b299efba0c',      // Rider (racing suit + helmet, rigged) — syedabbas0815: pit crew
 };
 await downloadAll(PROPS, 'assets-src/props/raw', process.argv.slice(2));
 console.log('done — models in assets-src/props/raw/');

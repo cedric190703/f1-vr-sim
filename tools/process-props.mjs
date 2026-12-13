@@ -55,6 +55,8 @@ function crunch(p, ratio, error) {
   p.setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(P).setBuffer(pos.getBuffer()));
   p.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(res)).setBuffer(pos.getBuffer()));
 }
+const dropAnims = () => doc => { for (const a of doc.getRoot().listAnimations()) a.dispose(); };
+const dropMeshes = re => doc => { for (const n of doc.getRoot().listNodes()) { const m = n.getMesh(); if (m && m.listPrimitives().some(p => re.test(p.getMaterial()?.getName() || ''))) { n.setMesh(null); } } };
 const tex = (size, quality = 85) => textureCompress({ encoder: sharp, targetFormat: 'webp', quality, resize: [size, size] });
 
 const RECIPES = {
@@ -71,6 +73,8 @@ const RECIPES = {
     }),
     prune(), tex(512, 80)],
   crowd: [dedup(), prune(), resample(), tex(1024)], // skinned + animated: keep the hierarchy
+  // pit crew: skinned characters posed procedurally in src/pitlane.js (animations dropped, face parts hidden by the helmet removed)
+  crew: [dropAnims(), dropMeshes(/Eye|Teeth/), dedup(), prune(), weld(), simplify({ simplifier: MeshoptSimplifier, ratio: 0.6, error: 0.0004 }), prune(), tex(1024)],
 };
 const tris = doc => { let t = 0; for (const m of doc.getRoot().listMeshes()) for (const p of m.listPrimitives()) { const i = p.getIndices(); t += (i ? i.getCount() : p.getAttribute('POSITION').getCount()) / 3; } return t; };
 

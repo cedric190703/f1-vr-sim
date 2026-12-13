@@ -47,7 +47,7 @@ redistributed here. Without them the game runs with procedural cars, the origina
 
 ```bash
 node tools/fetch-cars.mjs  && node tools/process-cars.mjs    # 9 cars  → public/assets/cars/
-node tools/fetch-props.mjs && node tools/process-props.mjs   # 5 props → public/assets/props/
+node tools/fetch-props.mjs && node tools/process-props.mjs   # 6 props → public/assets/props/
 node tools/fetch-logos.mjs                                   # 9 team logos → public/assets/logos/ (no token needed)
 ```
 
@@ -93,7 +93,7 @@ Cameras, as in the F1 games: **1** cockpit · **2** T-cam (above the roll hoop) 
 - **Pit stops** (`src/pitlane.js`): a real pit lane on the main straight (entry road, pit wall, 80 km/h limit,
   one box per car in front of its team's garage, exit road). Call the car in with **P** (each press cycles the
   compound: soft / medium / hard / cancel), or just drive into the pit entry. The car is then driven through the
-  lane for you, like in the F1 games, while a 20-person crew comes out of the garage, jacks the car up, swaps the
+  lane for you, like in the F1 games, while a 16-person crew comes out of the garage, jacks the car up, swaps the
   four wheels with wheel guns and releases it on a green light (≈ 2–2.5 s; the AI crews sometimes fumble a wheel nut).
   Outside views cut to a camera on the box. Tyres wear (scaled to the race length, like the F1 games) and new
   ones are a little cold; a race needs two different compounds (+30 s otherwise). Each AI driver plans one stop.
@@ -127,11 +127,15 @@ Free Sketchfab models, all **CC Attribution 4.0** (credit shown in the menu too)
 | Low Detail Animated Crowd | shahriyarshahrabi | grandstand spectators (posed, instanced) |
 | 2021 Aston Martin Vantage F1 Safety Car | sohyalebret | safety car parked at the pit exit |
 | F1 Pit Garage | xabokhlo | garage furniture (tyre racks, tool chests, jacks…) |
+| Rider | syedabbas0815 | pit crew: racing suit + helmet, re-coloured per team and posed bone by bone |
 
 - `node tools/fetch-props.mjs` — downloads them (same token prompt as the cars) into `assets-src/props/raw/`
 - `node tools/process-props.mjs` — optimises them into `public/assets/props/` (heavy meshes reduced, WebP, meshopt)
 - `src/props.js` places them: barriers on the outside of every corner (the physics stops cars on them),
   boards before heavy braking zones, two furnished bays per pit garage, the crowd on the terraces.
+- `src/crew.js` poses the rigged crew character procedurally (no canned animation: each bone is aimed from the
+  stop's poses — kneeling gunners, wheel carriers, jack men leaning on the bar). Without the model the pit stops
+  use simple built-in figures.
 
 ## Photo-scanned assets
 
@@ -159,6 +163,7 @@ src/physics.js     vehicle dynamics
 src/ai.js          AI driver
 src/race.js        race management
 src/pitlane.js     pit lane, tyres & wear, pit stops (car on rails, animated crew, wheel change)
+src/crew.js        rigged pit crew posed procedurally, team-coloured suits
 src/input.js       keyboard / gamepad / WebXR controllers
 src/audio.js       engine & effects synthesis
 src/hud.js         HUD, track map, wheel display

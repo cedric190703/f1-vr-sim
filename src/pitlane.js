@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scannedMaterial } from './assets.js';
 import { CAR } from './physics.js';
+import { SkinnedCrew } from './crew.js';
+import { crewModel } from './props.js';
 
 // ---------------- tyres ----------------
 export const COMPOUNDS = {
@@ -196,13 +198,13 @@ class CrewRenderer {
 }
 
 // poses
-const STAND = { hip: 0.92, lean: 0.04, thighL: 0, shinL: 0, thighR: 0, shinR: 0, armL: 0.1, armR: 0.1, spreadL: 0.08, spreadR: 0.08 };
-const READY = { hip: 0.8, lean: 0.38, thighL: 0.42, shinL: -0.2, thighR: 0.1, shinR: -0.45, armL: 0.75, armR: 0.75, spreadL: 0.1, spreadR: 0.1 };
-const KNEEL = { hip: 0.5, lean: 0.5, thighL: 1.4, shinL: 0.05, thighR: -0.12, shinR: -1.45, armL: 0.72, armR: 0.68, spreadL: 0.05, spreadR: 0.05 };
-const HOLD = { hip: 0.82, lean: 0.42, thighL: 0.35, shinL: -0.15, thighR: -0.1, shinR: -0.4, armL: 1.0, armR: 1.0, spreadL: 0.22, spreadR: 0.22 };
-const PUSH = { hip: 0.78, lean: 0.62, thighL: 0.55, shinL: 0.05, thighR: -0.35, shinR: -0.6, armL: 1.15, armR: 1.15, spreadL: 0.12, spreadR: 0.12 };
+export const STAND = { hip: 0.92, lean: 0.04, thighL: 0, shinL: 0, thighR: 0, shinR: 0, armL: 0.1, armR: 0.1, spreadL: 0.08, spreadR: 0.08, elbowL: 0.22, elbowR: 0.22 };
+export const READY = { hip: 0.8, lean: 0.38, thighL: 0.42, shinL: -0.2, thighR: 0.1, shinR: -0.45, armL: 0.75, armR: 0.75, spreadL: 0.1, spreadR: 0.1, elbowL: 0.5, elbowR: 0.5 };
+export const KNEEL = { hip: 0.5, lean: 0.5, thighL: 1.4, shinL: 0.05, thighR: -0.12, shinR: -1.45, armL: 0.72, armR: 0.68, spreadL: 0.05, spreadR: 0.05, elbowL: 0.7, elbowR: 0.7 };
+export const HOLD = { hip: 0.82, lean: 0.42, thighL: 0.35, shinL: -0.15, thighR: -0.1, shinR: -0.4, armL: 1.0, armR: 1.0, spreadL: 0.22, spreadR: 0.22, elbowL: 0.45, elbowR: 0.45 };
+export const PUSH = { hip: 0.78, lean: 0.62, thighL: 0.55, shinL: 0.05, thighR: -0.35, shinR: -0.6, armL: 1.15, armR: 1.15, spreadL: 0.12, spreadR: 0.12, elbowL: 0.3, elbowR: 0.3 };
 function blend(a, b, t, out = {}) { for (const k in a) out[k] = a[k] + (b[k] - a[k]) * t; return out; }
-function walk(base, phase, amt = 1) {
+export function walk(base, phase, amt = 1) {
   const s = Math.sin(phase), c = Math.cos(phase);
   const o = { ...base };
   o.thighL += 0.42 * s * amt; o.thighR -= 0.42 * s * amt;
@@ -220,12 +222,37 @@ const STAND_MAT = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0
 const JACK_GEO = { bar: new THREE.CylinderGeometry(0.03, 0.03, 1, 8), cradle: new THREE.BoxGeometry(0.5, 0.08, 0.16), wheels: new THREE.CylinderGeometry(0.06, 0.06, 0.44, 10) };
 const LIGHT_GEO = { pole: new THREE.CylinderGeometry(0.035, 0.05, 1.7, 8), head: new THREE.BoxGeometry(0.5, 0.2, 0.12), lamp: new THREE.CircleGeometry(0.055, 14) };
 
+// Object3D.clone() deep-copies userData through JSON: the car parts carry their whole source description
+// there (100+ ms per wheel). Wheels in the crew's hands only need shared geometry and materials.
+function cloneLite(o) {
+  let c;
+  if (o.isLOD) { c = new THREE.LOD(); for (const l of o.levels) c.addLevel(cloneLite(l.object), l.distance, l.hysteresis); }
+  else if (o.isMesh) { c = new THREE.Mesh(o.geometry, o.material); c.castShadow = o.castShadow; c.receiveShadow = o.receiveShadow; }
+  else c = new THREE.Group();
+  c.position.copy(o.position); c.quaternion.copy(o.quaternion); c.scale.copy(o.scale); c.visible = o.visible;
+  if (!o.isLOD) for (const ch of o.children) c.add(cloneLite(ch));
+  return c;
+}
+
+const crewColours = team => {
+  const suit = new THREE.Color(team.base);
+  return [suit, suit.clone().multiplyScalar(0.78), new THREE.Color(team.accent)];
+};
+
 export class PitStops {
   constructor(scene, track, race, teams) {
     this.scene = scene; this.track = track; this.race = race; this.P = track.pit;
     this.group = new THREE.Group(); this.group.name = 'pitstops';
     scene.add(this.group);
-    this.crew = new CrewRenderer(this.group);
+    this.crew = null;
+    const model = crewModel();
+    if (model) {
+      try {
+        this.crew = new SkinnedCrew(this.group, model, 96);
+        this.crew.warm(32, race.cars.map(c => crewColours(c.team)));
+      } catch (e) { console.warn('pit crew model not usable:', e.message); this.crew = null; }
+    }
+    if (!this.crew) this.crew = new CrewRenderer(this.group);
     this.stops = [];
     // each car gets a box in front of a garage of its team (the garage signs repeat every teams.length bays)
     const used = new Set();
@@ -452,7 +479,7 @@ export class PitStops {
     const wheelClone = k => {
       const src = st.car.model.wheels[k];
       const holder = new THREE.Group(); holder.scale.copy(src.group.scale);
-      const sp = src.spin.clone(); sp.rotation.set(0, 0, 0); sp.visible = true;
+      const sp = cloneLite(src.spin); sp.rotation.set(0, 0, 0); sp.visible = true;
       holder.add(sp); holder.visible = false; group.add(holder);
       return holder;
     };
@@ -475,9 +502,7 @@ export class PitStops {
     });
     light.add(pole, head); group.add(light);
     light.position.copy(this.boxPoint(st, -1.55, 0, st.noseZ - 0.4)); light.quaternion.copy(st.boxQ);
-    const suit = new THREE.Color(st.car.team.base);
-    const trim = new THREE.Color(st.car.team.accent);
-    const helmet = suit.clone().multiplyScalar(0.78);
+    const [suit, helmet, trim] = crewColours(st.car.team);
     this.group.add(group);
     // crew members: per wheel gunner / off / on, 2 jacks, 2 stabilisers
     const gx = -(this.P.garageD - this.P.boxD) - 2.2;
@@ -520,7 +545,7 @@ export class PitStops {
         if (t < 0) p = blend(READY, KNEEL, approach);
         else if (t < 99) {
           p = { ...KNEEL };
-          if (w && t > w.done && t < pl.release + 0.25) { p.armR = 2.9; p.spreadR = 0.15; } // hand up: wheel done
+          if (w && t > w.done && t < pl.release + 0.25) { p.armR = 2.9; p.spreadR = 0.15; p.elbowR = 0.1; } // hand up: wheel done
           gunSpin = !!w && ((t > w.off0 && t < w.off1) || (t > w.on0 && t < w.on1));
         } else { p = blend(KNEEL, STAND, after); x += sx * 0.5 * after; }
         if (t < 99 && approach > 0.5) aim = [h.x, h.y + lift, h.z];

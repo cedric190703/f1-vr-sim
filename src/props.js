@@ -9,7 +9,7 @@ import { SURF } from './track.js';
 import { TEAMS as SIGN_TEAMS } from './car.js';
 
 const BASE = `${(import.meta.env?.BASE_URL ?? "/")}assets/props/`;
-const IDS = ['racepack', 'tecpro', 'garage', 'safetycar', 'crowd'];
+const IDS = ['racepack', 'tecpro', 'garage', 'safetycar', 'crowd', 'crew'];
 const G = {};
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -22,6 +22,8 @@ export async function loadProps(onProgress = () => {}) {
     .finally(() => onProgress(++done / IDS.length))));
 }
 export const hasProps = () => !!G.racepack;
+// rigged pit crew character (optional: the pit stops fall back to simple figures without it)
+export const crewModel = () => G.crew || null;
 
 // ---------- helpers ----------
 const matCache = new Map();
