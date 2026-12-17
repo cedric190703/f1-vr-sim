@@ -275,7 +275,7 @@ function addDecals(mat, team) {
 
 // ---------- the car ----------
 export function buildCar(team, { compound = 'soft', player = false } = {}) {
-  if (team.model && hasRealCar(team.model)) return buildRealCar(team, { player });
+  if (team.model && hasRealCar(team.model)) return buildRealCar(team, { player, compound });
   const S = sharedMats();
   const root = new THREE.Group();
   root.name = 'car-' + team.name;
@@ -555,6 +555,7 @@ export function buildCar(team, { compound = 'soft', player = false } = {}) {
     tyre.rotateZ(Math.PI / 2);
     const tmesh = new THREE.Mesh(tyre, tmat); tmesh.castShadow = true; tmesh.receiveShadow = true;
     const spin = new THREE.Group();
+    tmesh.userData.tyre = true;
     spin.add(tmesh);
     const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.232, 0.232, hw * 2 - 0.03, 32, 1, true), S.rim);
     rim.rotation.z = Math.PI / 2;
@@ -595,6 +596,9 @@ export function buildCar(team, { compound = 'soft', player = false } = {}) {
     root, body, wheels, drsPivot, steeringWheel: wheel, driver, helmet, rainLight, mirrors,
     display: { canvas: dispCanvas, ctx: dispCanvas.getContext('2d'), tex: dispTex },
     paint, accent,
+    setCompound: (c, only = -1) => wheels.forEach((w, k) => {
+      if (only < 0 || k === only) w.spin.traverse(o => { if (o.userData.tyre) o.material = tyreMat(c); });
+    }),
   };
 }
 

@@ -8,6 +8,8 @@ import { scannedMaterial } from './assets.js';
 const SAMPLE = 1; // metres between centreline samples
 export { SURF };
 
+const LINE_MARGIN = 0.93; // share of the tyre grip used by the racing-line speed profile
+
 export class Track {
   constructor() {
     this.width = TRACK_WIDTH;
@@ -244,6 +246,18 @@ export class Track {
   }
 
   // ---------------- racing line + speed profile ----------------
+  // highest steady speed (m/s) through a bend of curvature k, with the downforce it generates
+  cornerSpeed(k) {
+    const g = 9.81, m = CAR.mass, cL = 0.5 * 1.225 * CAR.clA;
+    k = Math.max(k, 1e-5);
+    let v = 40;
+    for (let it = 0; it < 8; it++) {
+      const mu = LINE_MARGIN * CAR.mu * (1 - CAR.loadSens * ((m * g + cL * v * v) / 4 / CAR.fz0 - 1));
+      const den = m * k - mu * cL;
+      v = den <= 0 ? 110 : Math.min(110, Math.sqrt(mu * m * g / den));
+    }
+    return v;
+  }
   computeRacingLine() {
     const lim = this.half - 1.25;
     let prev = null, prevStep = 0, step = 0, m = 0, off = null;
@@ -294,19 +308,9 @@ export class Track {
     const kls = this.smooth(kl, 3);
     // speed profile
     const g = 9.81, m_ = CAR.mass, cL = 0.5 * 1.225 * CAR.clA, cD = 0.5 * 1.225 * CAR.cdA;
-    const margin = 0.93;
-    const muAt = vv => margin * CAR.mu * (1 - CAR.loadSens * ((m_ * g + cL * vv * vv) / 4 / CAR.fz0 - 1));
+    const muAt = vv => LINE_MARGIN * CAR.mu * (1 - CAR.loadSens * ((m_ * g + cL * vv * vv) / 4 / CAR.fz0 - 1));
     const v = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      const k = Math.max(kls[i], 1e-5);
-      let vv = 40;
-      for (let it = 0; it < 8; it++) {
-        const mu = muAt(vv);
-        const den = m_ * k - mu * cL;
-        vv = den <= 0 ? 110 : Math.min(110, Math.sqrt(mu * m_ * g / den));
-      }
-      v[i] = vv;
-    }
+    for (let i = 0; i < n; i++) v[i] = this.cornerSpeed(kls[i]);
     for (let pass = 0; pass < 3; pass++) {
       // braking (backwards)
       for (let c = 0; c < n * 2; c++) {
@@ -387,6 +391,7 @@ export class Track {
       // rubber laid down by tyres: two dark bands (left/right wheels) + long skid streaks
       const c = document.createElement('canvas'); c.width = 256; c.height = 2048;
       const x = c.getContext('2d');
+      x.fillStyle = '#000'; x.fillRect(0, 0, 256, 2048); // alphaMap reads the colour, not the canvas alpha
       const rnd = (() => { let a = 1234567; return () => ((a = (a * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff); })();
       const band = (cx, w, a) => {
         const gr = x.createLinearGradient(cx - w, 0, cx + w, 0);

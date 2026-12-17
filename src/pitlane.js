@@ -421,8 +421,8 @@ export class PitStops {
     const c = st.car, ph = c.phys;
     ph.u = st.v; ph.v = 0; ph.y = ph.q.y;
     ph.hint = ph.q.i;
-    if (c.ai) { c.ai.stuck = 0; c.ai.offset = c.ai.targetOffset = 0; c.ai.wantPit = false; }
-    if (c.autopilot) { c.autopilot.stuck = 0; c.autopilot.offset = c.autopilot.targetOffset = 0; }
+    if (c.ai) { c.ai.rejoin(); c.ai.wantPit = false; }
+    if (c.autopilot) c.autopilot.rejoin();
     c.pit = null;
     st.left = st.time;
     this.race.events.push({ type: 'pitOut', car: c });
@@ -467,7 +467,9 @@ export class PitStops {
       if (!w.gunned[0] && t > w.off0) { w.gunned[0] = true; this.race.events.push({ type: 'gun', car: st.car, pos: this.boxPoint(st, st.hubs[k].x, 0.4, st.hubs[k].z) }); }
       if (!w.gunned[1] && t > w.on0) { w.gunned[1] = true; this.race.events.push({ type: 'gun', car: st.car, pos: this.boxPoint(st, st.hubs[k].x, 0.4, st.hubs[k].z) }); }
       const hidden = t > w.pull0 && t < w.fit1;
-      if (hidden !== st.wheelHidden[k]) { st.wheelHidden[k] = hidden; wheels[k].spin.visible = !hidden; }
+      if (hidden !== st.wheelHidden[k]) { st.wheelHidden[k] = hidden; wheels[k].spin.visible = !hidden;
+        if (hidden) st.car.model.setCompound(st.compound, k); // the old wheel is off: the next one is the new compound
+      }
     });
     // fresh tyres once all four are on
     if (!st.newTyres && t > Math.max(...pl.wheels.map(w => w.fit1))) { st.newTyres = true; this.race.fitTyres(st.car, st.compound); }
@@ -528,7 +530,13 @@ export class PitStops {
     crew.push({ role: 'rjack', home: [gx - 0.5, st.tailZ - 1], station: [0, st.tailZ - 1.0] });
     for (const sx of [1, -1]) crew.push({ role: 'stab', sx, home: [gx - 1.2, (st.frontZ + st.rearZ) / 2], station: [sx * 1.2, (st.frontZ + st.rearZ) / 2 - 0.2] });
     crew.forEach((m, i) => { m.delay = 0.05 + (i % 6) * 0.1 + Math.random() * 0.25; m.walkPhase = Math.random() * 6; });
-    st.props = { group, guns, fjack: jack(), rjack: jack(), lamps, light, crew, suit, helmet, trim, oldW: [0, 1, 2, 3].map(wheelClone), newW: [0, 1, 2, 3].map(wheelClone), deployT: 0 };
+    // the wheels waiting in the crew's hands already carry the new compound
+    const { model } = st.car, worn = st.car.tyre.compound;
+    const oldW = [0, 1, 2, 3].map(wheelClone);
+    model.setCompound(st.compound);
+    const newW = [0, 1, 2, 3].map(wheelClone);
+    model.setCompound(worn);
+    st.props = { group, guns, fjack: jack(), rjack: jack(), lamps, light, crew, suit, helmet, trim, oldW, newW, deployT: 0 };
   }
 
   drawCrew(dt) {

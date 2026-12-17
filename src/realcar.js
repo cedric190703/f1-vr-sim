@@ -247,6 +247,27 @@ function prepare(scene, ref = null) {
   return { body: bodyMerged, wheels, wheelParts: wheelMerged, sw, mirrors, mirrorCam, eye, cams, rawWheels: raw };
 }
 
+// ---------- tyre compounds ----------
+// The models come with red or yellow sidewall markings baked in their texture: repaint whatever is coloured there
+// (the rubber itself is grey) in the colour of the compound fitted.
+const BAND = { soft: [1, 0.012, 0.008], medium: [1, 0.6, 0.01], hard: [0.88, 0.88, 0.88] }; // linear RGB
+const tyreMats = new Map();
+const isTyre = p => /tyre|tire|sidewall|tread/i.test(p.name) && !!p.mat?.map;
+function compoundMat(mat, compound) {
+  const key = mat.uuid + compound;
+  if (tyreMats.has(key)) return tyreMats.get(key);
+  const m = mat.clone(), band = { value: new THREE.Vector3(...BAND[compound]) };
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uBand = band;
+    sh.fragmentShader = 'uniform vec3 uBand;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      { float hi = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), lo = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+        diffuseColor.rgb = mix(diffuseColor.rgb, uBand * hi, smoothstep(0.35, 0.7, (hi - lo) / max(hi, 1e-3)) * smoothstep(0.01, 0.05, hi)); }`);
+  };
+  m.customProgramCacheKey = () => 'tyreBand';
+  tyreMats.set(key, m);
+  return m;
+}
+
 // ---------- per-car instance ----------
 function meshesFrom(list, { shadow = true } = {}) {
   const g = new THREE.Group();
@@ -259,7 +280,7 @@ function meshesFrom(list, { shadow = true } = {}) {
   return g;
 }
 
-export function buildRealCar(team, { player = false } = {}) {
+export function buildRealCar(team, { player = false, compound = 'soft' } = {}) {
   const T = templates[team.model];
   const root = new THREE.Group(); root.name = 'car-' + team.name;
   const body = new THREE.Group(); root.add(body);
@@ -305,6 +326,13 @@ export function buildRealCar(team, { player = false } = {}) {
     wheels.push({ group, spin, front: k < 2, discMat });
   }
 
+  // fit a compound on one wheel, or on all four
+  const setCompound = (c, only = -1) => wheels.forEach((w, k) => {
+    if (only >= 0 && k !== only) return;
+    w.spin.traverse(o => { const p = o.userData.part; if (o.isMesh && p && isTyre(p)) o.material = compoundMat(p.mat, c); });
+  });
+  setCompound(compound);
+
   // a driver (helmet + shoulders) for the outside views; hidden in the cockpit / VR
   const eye = T.hi.eye.clone();
   const driver = new THREE.Group();
@@ -321,7 +349,7 @@ export function buildRealCar(team, { player = false } = {}) {
   const mirrors = hiBody.children.filter(m => T.hi.mirrors.includes(m.userData.part));
 
   return {
-    root, body, wheels, steeringWheel, driver, helmet, mirrors, display, eye,
+    root, body, wheels, steeringWheel, driver, helmet, mirrors, display, eye, setCompound,
     mirrorsReady: true, mirrorCamPos: T.hi.mirrorCam, cams: T.hi.cams,
     drsPivot: new THREE.Object3D(), rainLight: new THREE.Object3D(), real: true,
   };

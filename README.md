@@ -9,7 +9,7 @@ wheel, and AI driving assists for when the corners come too fast.
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/tcam.jpg" alt="T-cam view at 219 km/h"></td>
+    <td><img src="docs/screenshots/tcam.jpg" alt="T-cam view at 243 km/h"></td>
     <td><img src="docs/screenshots/chase.jpg" alt="Chase camera through a corner"></td>
   </tr>
   <tr>
@@ -176,14 +176,18 @@ Cameras, as in the F1 games: **1** cockpit · **2** T-cam (above the roll hoop) 
   engine stay as they are. The AI cars take damage too, drive around it with more margin, and box for a new
   wing or a flat tyre (so does your car on autopilot).
 - **AI drivers** (`src/ai.js`): minimum-curvature racing line + speed profile computed from the
-  same physics, pure-pursuit steering, overtaking/defending offsets, DRS use, recovery. The same driver
+  same physics, pure-pursuit steering, DRS use, recovery. They race each other cleanly: they keep a braking
+  distance to the car ahead (and see it brake), pull out to the side with more room on straights, leave a car's
+  width to anyone alongside, slow down for the tighter line when they are off the ideal one, share the tyre grip
+  between braking and cornering, and countersteer when the rear steps out. The same driver
   powers the player's **Autopilot** and **Assisted** modes (in Assisted it follows the line shifted by the
   player's steering, with a speed margin when off-line, and lifts as soon as the car starts to slide).
-- **Race control** (`src/race.js`): 5-light start, laps, positions, DRS detection (< 1 s),
-  classification.
+- **Race control** (`src/race.js`): 5-light start, laps, positions, DRS (from lap 2, within 1 s of the car ahead
+  at the detection point; free in practice), classification.
 - **Pit stops** (`src/pitlane.js`): a real pit lane on the main straight (entry road, pit wall, 80 km/h limit,
   one box per car in front of its team's garage, exit road). Call the car in with **P** (each press cycles the
-  compound: soft / medium / hard / cancel), or just drive into the pit entry. The car is then driven through the
+  compound: soft / medium / hard / cancel), or just drive into the pit entry. On autopilot the car makes its
+  mandatory stop by itself. The car is then driven through the
   lane for you, like in the F1 games, while a 16-person crew comes out of the garage, jacks the car up, swaps the
   four wheels with wheel guns and releases it on a green light (≈ 2–2.5 s; the AI crews sometimes fumble a wheel nut).
   The jack men wait clear of the car's path and step in once it has stopped.
@@ -212,6 +216,8 @@ this project is for private, non-commercial use — don't publish or sell it wit
 
 - `node tools/fetch-cars.mjs` — downloads them (asks for your Sketchfab API token, hidden input) into `assets-src/cars/raw/`
 - `node tools/process-cars.mjs` — optimises them into `public/assets/cars/` (full model + LOD, WebP, meshopt)
+- The tyre markings baked into the models are repainted in the colour of the compound fitted (red soft, yellow
+  medium, white hard), and change at the pit stop
 - At load time `src/realcar.js` splits the wheels (spin/steer), finds the steering wheel (rotates, live LCD),
   maps the mirrors to the rear-view cameras and aligns everything with the physics. Parts that share the same
   material are merged (the Haas and Williams come in ~70 pieces: ~100 → ~40 draw calls per car), and the AI
@@ -252,7 +258,8 @@ The driver's hands are the WebXR **generic-hand** models from
 [@webxr-input-profiles/assets](https://github.com/immersive-web/webxr-input-profiles) (MIT, © 2019 Amazon,
 licence in `public/assets/hands/LICENSE.md`), shipped in `public/assets/hands/`. Their joints are independent
 bones meant for hand tracking, so `src/hands.js` curls the fingers itself (small forward-kinematics pass),
-places the hands with the WebXR grip-space convention and re-colours them as team gloves.
+places the hands with the WebXR grip-space convention and re-colours them as team gloves. The forearms (suit
+sleeve and glove cuff) are procedural and run from the wrists to the driver's elbows.
 
 URL options for testing: `?q=low|medium|high|ultra`, `?exp=0.62` (exposure), `?tm=aces|agx|neutral`, `?nobloom`, `?noao`.
 
@@ -281,5 +288,6 @@ src/input.js       keyboard / gamepad / WebXR controllers (thumbstick or two-han
 src/audio.js       engine, effects and crowd synthesis
 src/effects.js     tyre smoke, sparks, carbon debris
 src/hud.js         HUD, track map, wheel display
-tools/             headless physics & race tests (node tools/racetest.mjs)
+tools/             headless tests: node tools/simtest.mjs (one car, lap times),
+                   node tools/racetest.mjs [cars] [laps] [runs] [skill] (contacts, damage, spins per race)
 ```

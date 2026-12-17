@@ -231,9 +231,11 @@ let resultsTimer = 0;
 const tvSpots = [];
 for (let s = 0; s < track.length; s += 170) {
   const i = track.idx(Math.round(s / track.ds));
-  const side = track.k[i] > 0 ? 0 : 1; // outside of corners
-  const d = (track.wall[side][i] + 12) * (side ? 1 : -1);
-  const p = track.pointAt(s, d); p.y += 5 + Math.random() * 4;
+  const rel = track.relS(s), pits = rel > track.pit.entry - 20 && rel < track.pit.exit + 110;
+  const side = pits || track.k[i] > 0 ? 0 : 1; // outside of corners, opposite the pits on the main straight
+  // on a platform right behind the barrier, looking over the catch fence (4.3 m high), never through it
+  const d = (track.wallVis[side][i] + 1.1) * (side ? 1 : -1);
+  const p = track.pointAt(s, d); p.y += 5.6 + (tvSpots.length % 3) * 0.7;
   tvSpots.push({ s, p });
 }
 
@@ -540,6 +542,8 @@ function setPaused(p) {
   vrui.open(p ? 'pause' : null);
   if (audio.ctx) p ? audio.ctx.suspend() : audio.ctx.resume();
 }
+// leaving the tab pauses the race (the engine would keep droning while the picture is frozen)
+document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'race' && !renderer.xr.isPresenting) setPaused(true); });
 document.getElementById('resumeBtn').onclick = () => setPaused(false);
 document.getElementById('restartBtn').onclick = () => { setPaused(false); startRace(); };
 document.getElementById('quitBtn').onclick = () => { if (audio.ctx) audio.ctx.resume(); toMenu(); };
@@ -603,6 +607,7 @@ function onDamage(e) {
   const box = needsRepair(D) && !pc().boxRequest && !pc().pit ? ' — BOX (P)' : '';
   if (e.part === 'repaired') { hud.message('REPAIRED', 2, 'green'); return; }
   if (e.part === 'punct') { hud.message(`PUNCTURE — ${WHEEL_NAMES[e.wheel]}${box}`, 3.5, 'red'); return; }
+  if ((e.part === 'fw' || e.part === 'rw') && e.to < 0.1) return; // a scrape: the diagram is enough
   if (e.part === 'fw') hud.message(e.to >= 0.95 ? 'FRONT WING LOST' + box : `FRONT WING DAMAGE ${Math.round(e.to * 100)}%${box}`, 3, 'red');
   else if (e.part === 'rw') hud.message(e.to >= 0.95 ? 'REAR WING LOST' + box : `REAR WING DAMAGE ${Math.round(e.to * 100)}%${box}`, 3, 'red');
   else if (e.part === 'engine') hud.message('ENGINE DAMAGE — POWER LOSS', 3, 'red');

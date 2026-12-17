@@ -106,8 +106,9 @@ export class Race {
     // pit stops: AI calls, then the cars in the pit lane are moved along it
     if (racing && this.opts.mode === 'race') for (const c of this.cars) {
       if (c.pit || c.boxRequest || c.finished) continue;
-      if (c.isPlayer) { // on autopilot the car boxes by itself for a new wing or a flat tyre
-        if (c.autopilotOn && c.lap < this.totalLaps && needsRepair(c.phys.damage)) c.boxRequest = this.suggestCompound(c);
+      if (c.isPlayer) { // on autopilot the car boxes by itself: the mandatory stop, worn tyres, a new wing, a flat tyre
+        const due = c.used.size < 2 && c.lap >= Math.max(1, Math.round(this.totalLaps * 0.5));
+        if (c.autopilotOn && c.lap >= 1 && c.lap < this.totalLaps && c.boxCancelled !== c.lap && (due || c.tyre.wear > 1.1 || needsRepair(c.phys.damage))) c.boxRequest = this.suggestCompound(c);
         continue;
       }
       if (c.stops === 0 && c.strategy && c.lap === c.strategy.lap) c.boxRequest = c.strategy.compound;
@@ -133,6 +134,10 @@ export class Race {
       const p = c.phys;
       if (c.pit) continue; // driven by the pit stop
       if (c.isPlayer) {
+        // DRS: inside a zone, from lap 2, within a second of the car ahead at the detection point (free in practice)
+        const z = this.drsZones.find(z => this.inZone(p.q.s, z));
+        p.drsAvailable = !!z && (this.opts.mode === 'practice' || (c.drsEligible && this.state === 'racing' && c.lap >= 2));
+        if (!p.drsAvailable) p.drsOpen = false;
         if (c.autopilotOn || (c.finished && this.opts.mode === 'race')) {
           p.steerAssist = false; p.tc = true; p.abs = true;
           c.autopilot.bias = 0; c.autopilot.skill = 0.99;
@@ -163,12 +168,9 @@ export class Race {
             p.steerAssist = this.opts.steerAssist; p.tc = this.opts.tc; p.abs = this.opts.abs;
             p.steer = playerInput.steer; p.throttle = playerInput.throttle; p.brake = playerInput.brake;
           }
-          // DRS: open on request inside an enabled zone; closes on braking
-          const z = this.drsZones.find(z => this.inZone(p.q.s, z));
-          const allowed = z && (this.opts.mode === 'practice' || c.drsEligible) && (this.state === 'racing') && c.lap >= 2 || (z && this.opts.mode === 'practice');
-          p.drsAvailable = !!allowed;
-          if (!allowed || p.brake > 0.1) p.drsOpen = false;
-          else if (playerInput.drsPressed) p.drsOpen = true;
+          // opens on request, closes on braking
+          if (p.brake > 0.1) p.drsOpen = false;
+          else if (p.drsAvailable && playerInput.drsPressed) p.drsOpen = true;
         }
       } else {
         const z = this.drsZones.find(z => this.inZone(p.q.s, z));
@@ -297,6 +299,7 @@ export class Race {
     const cycle = [first, ...COMPOUND_ORDER.filter(x => x !== first), null];
     const i = cycle.indexOf(c.boxRequest);
     c.boxRequest = c.boxRequest === null || i < 0 ? first : cycle[i + 1];
+    if (!c.boxRequest) c.boxCancelled = c.lap; // the autopilot won't ask again this lap
     return { state: c.boxRequest ? 'box' : 'cancel', compound: c.boxRequest };
   }
   fitTyres(c, compound) {

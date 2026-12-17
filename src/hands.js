@@ -3,6 +3,7 @@
 // public/assets/hands/LICENSE.md). Their joints are independent bones placed in hand space, so the fingers
 // are curled here with a small forward-kinematics pass.
 //  - driving: both hands hold the steering wheel grips and turn with it;
+//  - the forearms (race suit sleeve + glove cuff) run from the wrists to the driver's elbows, fixed in the car;
 //  - VR menu open: the hands follow the Touch controllers (index finger points, curls with the trigger).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -25,6 +26,39 @@ function gripTarget(side) {
   const F = new THREE.Vector3(0, -1, 0);                       // wrist -> knuckles
   const N = new THREE.Vector3(side === 'left' ? 1 : -1, 0, 0); // out of the palm
   return { F, N, C: new THREE.Vector3(0, 0.03, 0).addScaledVector(N, -0.03) }; // palm centre
+}
+
+// the driver's elbows, relative to the steering wheel's centre (car frame: +x left, +z forward)
+const ELBOW = { x: 0.25, y: -0.2, z: -0.36 };
+// sleeve and cuff profiles along +Y: wrist at 0, elbow at 1 (length scaled every frame)
+function sleeveGeometry() {
+  const p = [];
+  for (let i = 0; i <= 28; i++) {
+    const t = i / 28, fold = Math.sin(t * 34) * 0.0016 * Math.min(1, t * 5); // the fabric creases a little
+    p.push(new THREE.Vector2(0.032 + 0.016 * Math.sqrt(t) + fold, t));
+  }
+  return new THREE.LatheGeometry(p, 24);
+}
+const CUFF = new THREE.LatheGeometry([[0.027, -0.012], [0.034, -0.008], [0.0385, 0.03], [0.0405, 0.062], [0.0385, 0.066], [0.034, 0.066]].map(([r, y]) => new THREE.Vector2(r, y)), 24);
+const UP = new THREE.Vector3(0, 1, 0);
+
+class Arm {
+  constructor(side, geo, suit, glove) {
+    this.sx = side === 'left' ? 1 : -1;
+    this.root = new THREE.Group(); this.root.name = 'arm-' + side;
+    this.sleeve = new THREE.Mesh(geo, suit); this.cuff = new THREE.Mesh(CUFF, glove);
+    for (const m of [this.sleeve, this.cuff]) { m.frustumCulled = false; m.receiveShadow = true; this.root.add(m); }
+  }
+
+  // from the hand's wrist to the elbow, in the car body's frame
+  update(hand, body, wheelPos) {
+    if (this.root.parent !== body) { this.root.removeFromParent(); body.add(this.root); }
+    const w = body.worldToLocal(hand.bones.wrist.getWorldPosition(this.root.position));
+    _v.set(wheelPos.x + this.sx * ELBOW.x, wheelPos.y + ELBOW.y, wheelPos.z + ELBOW.z).sub(w);
+    const len = _v.length();
+    this.root.quaternion.setFromUnitVectors(UP, _v.multiplyScalar(1 / len));
+    this.sleeve.scale.y = Math.min(0.6, len);
+  }
 }
 
 class Hand {
@@ -121,6 +155,9 @@ export class DriverHands {
     const loader = new GLTFLoader();
     Promise.all(['left', 'right'].map(s => loader.loadAsync(BASE + s + '.glb'))).then(([l, r]) => {
       this.hands = { left: new Hand(l, 'left'), right: new Hand(r, 'right') };
+      this.suit = new THREE.MeshStandardMaterial({ color: 0x303030, roughness: 0.88, metalness: 0, side: THREE.DoubleSide });
+      const geo = sleeveGeometry();
+      this.arms = { left: new Arm('left', geo, this.suit, this.hands.left.glove), right: new Arm('right', geo, this.suit, this.hands.right.glove) };
     }).catch(e => console.warn('hand models not available', e));
   }
 
@@ -160,23 +197,26 @@ export class DriverHands {
   update(car, { free = false, show = true } = {}) {
     if (!this.hands) return;
     const H = this.hands;
-    if (!show || !car) { H.left.root.visible = H.right.root.visible = false; return; }
+    if (!show || !car) { for (const side of ['left', 'right']) H[side].root.visible = this.arms[side].root.visible = false; return; }
     const col = car.team.base;
     if (col !== this.colour) {
       this.colour = col;
-      const c = new THREE.Color(col).lerp(new THREE.Color(0x0b0b0b), 0.45);
+      const c = new THREE.Color(col).lerp(new THREE.Color(0x0b0b0b), 0.78);
       H.left.glove.color.copy(c); H.right.glove.color.copy(c);
+      this.suit.color.set(col).lerp(new THREE.Color(0x101012), 0.38);
     }
     if (free && this.renderer.xr.isPresenting) {
       for (const side of ['left', 'right']) {
         const g = this.grips.find(x => x.userData.src?.handedness === side);
         const h = H[side];
         h.root.visible = !!g && g.visible;
+        this.arms[side].root.visible = h.root.visible;
         if (!h.root.visible) continue;
         h.attach(g);
         const gp = g.userData.src.gamepad;
         const trig = gp?.buttons[0]?.value ?? 0, squeeze = gp?.buttons[1]?.value ?? 0;
         h.pose(0.12 + trig * 0.75, 0.55 + squeeze * 0.4, 0.35);
+        this.arms[side].update(h, car.model.body, car.model.steeringWheel.position);
       }
       return;
     }
@@ -186,6 +226,8 @@ export class DriverHands {
       h.root.visible = true;
       h.attach(grips[side]);
       h.pose(0.9, 0.95, 0.75);
+      this.arms[side].root.visible = true;
+      this.arms[side].update(h, car.model.body, car.model.steeringWheel.position);
     }
   }
 }
