@@ -127,7 +127,7 @@ index finger curls with the trigger, the other fingers with the grip.
 ### Performance on a standalone Quest
 
 The headset draws every frame twice (once per eye) on a phone-class GPU, so in VR the game switches to a
-lighter profile, restored when you leave VR: a low-poly crowd (~60 triangles per spectator instead of
+lighter profile, restored when you leave VR: a thinner, low-poly crowd (~60 triangles per spectator instead of
 ~600, still cheering and waving flags), shadows from the cars only, detailed pit garages only when close, pit crews drawn only within 90 m,
 72 Hz, fixed foveation, mirrors updated every third frame, no hidden 2D HUD work. A typical frame drops from
 5–7 M triangles / up to ~900 draw calls to about 1–1.8 M / 250–430. Use **Medium** or **Low** graphics on
@@ -151,6 +151,18 @@ a Quest.
 | Menus | mouse | mouse | point with a controller + trigger |
 
 Gamepad rumble reacts to kerbs, lock-ups, wheelspin and impacts.
+
+**Steering wheels.** *Controls → Set up or test a wheel* in the menu walks you through any USB wheel and pedals (turn
+left, turn right, throttle, brake, then each button) and remembers it. Or print your own:
+
+## 3D-printed wheel
+
+![3D-printed steering wheel clamped to a desk](docs/wheel/assembled.jpg)
+
+[`hardware/wheel`](hardware/wheel/README.md) has everything to build an F1-style wheel with paddles, ten buttons, a
+desk mount and two pedals: STL files, parts list, wiring and the firmware for a Raspberry Pi Pico. It turns exactly as
+far as the wheel in the car, so it matches in VR, and the game recognises it without setup. It is a prototype design:
+checked by software, not yet printed and assembled.
 
 Cameras, as in the F1 games: **1** cockpit · **2** T-cam (above the roll hoop) · **3** nose cam ·
 **4** chase · **5** far chase · **6** TV. The onboard ones are placed per car from the real model.
@@ -197,11 +209,14 @@ Cameras, as in the F1 games: **1** cockpit · **2** T-cam (above the roll hoop) 
   procedural textures (asphalt, grass, gravel, kerbs, carbon), rubbered-in racing line, physical
   sky + image-based lighting, shadows, bloom, tyre smoke, titanium skid sparks, glowing brakes,
   working rear-view mirrors, steering-wheel display, G-force head movement.
-- **Crowd** (`src/crowd.js`): the scanned spectators are re-posed into standing loops and animated on the GPU
-  (baked vertex animation, one instanced draw per character). Calm, they chat, film with their phone, cross
-  their arms or lean on the railing; when the cars pass in front of them, at lights out, on overtakes, a lost
-  wing or the finish, they jump, clap, wave and raise their arms. About half wear team colours, some wave team
-  flags.
+- **Crowd** (`src/crowd.js`): about 17,000 spectators at High, along the main straight and in open stands outside the
+  corners. The scanned characters are re-posed into standing loops and animated on the GPU; they are used in the stands
+  near the camera, light figures with the same clothes and reactions further away. Fans of a team sit together in its
+  colours with its flags and home-made banners. They turn to follow the cars, cheer when they pass, at the start, for
+  overtakes and at the finish, and start a Mexican wave when nothing happens.
+- **Road**: wear is painted in the asphalt's own shader from the racing line and its speed profile: rubber on the line,
+  skid marks where the cars brake, wheelspin marks on the grid, joints, sealed cracks and repairs, sections resurfaced
+  at different times. Ridged, worn kerbs with tyre marks, striped asphalt run-offs, mown and worn grass.
 - **Audio**: synthesised turbo-hybrid V6 (harmonics follow RPM), turbo whine, lift-off pops,
   tyre squeal, kerb rumble, wind, gravel, spatialised opponents. The crowd is heard from the nearest grandstand:
   a murmur of voices that swells into a roar as the cars come by, applause, air horns and whistles (lots of them
@@ -285,9 +300,12 @@ src/race.js        race management, player driving modes (manual / assisted / au
 src/pitlane.js     pit lane, tyres & wear, pit stops (car on rails, animated crew, wheel change)
 src/crew.js        rigged pit crew posed procedurally, team-coloured suits
 src/input.js       keyboard / gamepad / WebXR controllers (thumbstick or two-handed wheel)
+src/padsetup.js    steering wheels: guided setup, saved per controller
 src/audio.js       engine, effects and crowd synthesis
 src/effects.js     tyre smoke, sparks, carbon debris
 src/hud.js         HUD, track map, wheel display
 tools/             headless tests: node tools/simtest.mjs (one car, lap times),
-                   node tools/racetest.mjs [cars] [laps] [runs] [skill] (contacts, damage, spins per race)
+                   node tools/racetest.mjs [cars] [laps] [runs] [skill] (contacts, damage, spins per race),
+                   node tools/padtest.mjs (wheel setup)
+hardware/wheel/    3D-printed wheel and pedals: parametric model, STL files, firmware, build guide
 ```

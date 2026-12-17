@@ -1,7 +1,7 @@
 // Track: centreline sampling, spatial queries, racing line, and mesh generation.
 import * as THREE from 'three';
 import { TRACK_POINTS, TRACK_WIDTH, SURF } from './trackLayout.js';
-import { kerbTexture, advertTexture, fenceTexture, fbm } from './textures.js';
+import { kerbTexture, roadWearTexture, advertTexture, fenceTexture, fbm, makeRng } from './textures.js';
 import { CAR } from './physics.js';
 import { scannedMaterial } from './assets.js';
 
@@ -343,20 +343,61 @@ export class Track {
     const group = new THREE.Group();
     group.name = 'track';
     const aniso = quality.aniso;
-    this.asphaltMat = scannedMaterial('asphalt_track', { tint: 0xffffff, brightness: 1.15, macro: 0.3, macroScale: 0.03, normalScale: 0.9, roughness: 1.0 });
+    const wear = roadWearTexture(); wear.anisotropy = aniso;
+    // asphalt with its history: rubber on the racing line, skid marks where they brake, joints, repairs, sections
+    // resurfaced at different times. All of it in the road's own shader (no transparent layers on top).
+    this.asphaltMat = scannedMaterial('asphalt_track', { tint: 0xfffdf8, brightness: 1.95, macro: 0.3, macroScale: 0.03, normalScale: 0.9, roughness: 1.0, extra: {
+      id: 'road', uniforms: { uWear: { value: wear } },
+      vertexPars: 'attribute vec4 aRoad; varying vec4 vRoad; varying vec2 vSD;\n',
+      vertex: `vRoad = aRoad; vSD = vec2((uv.x / 3.5 - 0.5) * ${(2 * this.half).toFixed(2)}, uv.y * 3.5);`,
+      fragmentPars: 'uniform sampler2D uWear; varying vec4 vRoad; varying vec2 vSD;\n', // vRoad: line offset, rubber, braking, tone
+      fragment: `
+        float lx = vSD.x - vRoad.x;
+        float tracks = exp(-pow((abs(lx) - 0.8) / 0.42, 2.0)), wide = exp(-pow(lx / 2.3, 2.0));
+        float streak = texture2D(uWear, vec2(lx / 6.0 + 0.5, vSD.y / 71.0)).r + 0.6 * texture2D(uWear, vec2(lx / 7.5 + 0.5, vSD.y / 187.0)).r;
+        float inLine = step(abs(lx), 3.0);
+        float rubber = vRoad.y * (0.34 * wide + 0.42 * tracks + 0.75 * streak * inLine * (0.35 + wide));
+        rubber += vRoad.z * 1.25 * texture2D(uWear, vec2(lx / 6.0 + 0.5, vSD.y / 53.0)).b * inLine;
+        // wheelspin off the grid: two columns of cars
+        float g0 = vSD.y - ${(this.startS - 168).toFixed(1)}, launch = smoothstep(0.0, 12.0, g0) * smoothstep(190.0, 150.0, g0);
+        rubber += launch * 0.6 * exp(-pow((abs(abs(abs(vSD.x) - 2.6) - 0.8)) / 0.2, 2.0)) * (0.45 + 1.4 * texture2D(uWear, vec2(vSD.x / 5.0, vSD.y / 37.0)).r);
+        rubber = clamp(rubber, 0.0, 0.86);
+        float joints = texture2D(uWear, vec2(vSD.x / ${(2 * this.half).toFixed(2)} + 0.5, vSD.y / 137.0)).g;
+        texelColor.rgb *= vRoad.w * (1.0 - 0.6 * joints);
+        // dust and marbles gather off the line
+        texelColor.rgb *= 1.0 + 0.16 * vRoad.y * smoothstep(2.6, 5.0, abs(lx)) * vec3(1.05, 1.0, 0.92);
+        texelColor.rgb = mix(texelColor.rgb, texelColor.rgb * 0.16 + vec3(0.0035), rubber);
+        matte = max(0.35, rubber);`,
+    } });
     const roadMat = this.asphaltMat;
-    const runoffMat = scannedMaterial('asphalt_track', { tint: 0xf0ece4, brightness: 1.45, macro: 0.4, macroScale: 0.05, normalScale: 0.9,
-      params: { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 } });
+    const offset = k => ({ polygonOffset: true, polygonOffsetFactor: -k, polygonOffsetUnits: -k });
+    const runoffMat = scannedMaterial('asphalt_track', { tint: 0xf0ece4, brightness: 1.7, macro: 0.4, macroScale: 0.05, normalScale: 0.9, params: offset(1) });
+    // run-off areas: worn blue and red stripes painted along the track, and the marks of those who missed the corner
+    const paintedMat = scannedMaterial('asphalt_track', { tint: 0xf0ece4, brightness: 1.7, macro: 0.4, macroScale: 0.05, normalScale: 0.9, params: offset(1), extra: {
+      id: 'runoff', uniforms: { uWear: { value: wear } },
+      vertexPars: 'varying vec2 vSD;\n', vertex: 'vSD = uv * 3.5;',
+      fragmentPars: 'uniform sampler2D uWear; varying vec2 vSD;\n',
+      fragment: `
+        float e = abs(vSD.x) - ${(this.half + 2.2).toFixed(2)}, aw = fwidth(e) * 0.7 + 0.01;
+        float p = mod(e - 1.5, 3.0), band = smoothstep(-aw, aw, p) * smoothstep(1.25 + aw, 1.25 - aw, p);
+        band = mix(band, 0.417, smoothstep(0.6, 1.6, aw)) * smoothstep(1.4, 1.6, e);
+        float worn = smoothstep(0.015, 0.06, lum) * 0.35 + 0.5;
+        vec3 paint = mix(vec3(0.025, 0.13, 0.5), vec3(0.6, 0.03, 0.035), smoothstep(13.3, 13.6, e));
+        texelColor.rgb = mix(texelColor.rgb, paint * (0.55 + lum * 5.0), band * worn);
+        float skid = texture2D(uWear, vec2((vSD.x + vSD.y * 0.12) / 9.0, vSD.y / 61.0)).b;
+        texelColor.rgb *= 1.0 - 0.75 * min(1.0, skid * 1.3);`,
+    } });
+    const greenMat = new THREE.MeshStandardMaterial({ color: 0x1f6b3a, roughness: 0.9, ...offset(2) });
 
-    const kerbMat = new THREE.MeshStandardMaterial({ map: kerbTexture(), roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    kerbMat.map.anisotropy = aniso;
+    const kerbMat = new THREE.MeshStandardMaterial({ ...kerbTexture(), roughness: 0.62, ...offset(2) });
+    kerbMat.map.anisotropy = kerbMat.normalMap.anisotropy = aniso;
     const lineMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
     const gravelMat = scannedMaterial('gravel_floor', { tint: 0xfff2dc, recolor: 0.45, brightness: 1.25, macro: 0.25, normalScale: 1.2,
       params: { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 } });
 
     const half = this.half;
     // road
-    group.add(this.ribbon(0, this.n, i => [[-half, 0], [-half * 0.5, 0.012], [0, 0.02], [half * 0.5, 0.012], [half, 0]], roadMat, { uScale: 3.5, vScale: 3.5, receive: true }));
+    group.add(this.ribbon(0, this.n, i => [[-half, 0], [-half * 0.5, 0.012], [0, 0.02], [half * 0.5, 0.012], [half, 0]], roadMat, { uScale: 3.5, vScale: 3.5, receive: true, data: this.roadData() }));
     // white edge lines
     for (const sgn of [-1, 1]) {
       group.add(this.ribbon(0, this.n, () => sgn < 0 ? [[-half, 0.005], [-half + 0.22, 0.008]] : [[half - 0.22, 0.008], [half, 0.005]], lineMat, { vScale: 10 }));
@@ -370,13 +411,15 @@ export class Track {
         group.add(this.ribbon(a, b, i => {
           const p = [[half, 0.0], [half + 0.4, 0.045], [half + 1.2, 0.05], [half + 1.6, 0.0]];
           return side ? p : p.map(([d, y]) => [-d, y]).reverse();
-        }, kerbMat, { uScale: 1, vScale: 5, receive: true }));
+        }, kerbMat, { uScale: 1, vScale: 10, receive: true, flipU: !side }));
+        // green strip behind the kerb
+        group.add(this.ribbon(a, b, () => side ? [[half + 1.58, -0.02], [half + 2.2, -0.028]] : [[-half - 2.2, -0.028], [-half - 1.58, -0.02]], greenMat, { vScale: 3.5 }));
       }
       // gravel & asphalt runoff zones
       for (const type of [SURF.GRAVEL, SURF.ASPHALT]) {
         const mask = Uint8Array.from(this.runoff[side], v => v === type ? 1 : 0);
         for (const [a, b] of this.ranges(mask)) {
-          const mat = type === SURF.GRAVEL ? gravelMat : runoffMat;
+          const mat = type === SURF.GRAVEL ? gravelMat : paintedMat;
           group.add(this.ribbon(a, b, i => {
             const w = this.wall[side][i] - 0.6;
             const p = [[half + 2.1, -0.035], [w, -0.05]];
@@ -385,39 +428,6 @@ export class Track {
         }
       }
       void sg;
-    }
-    // rubbered-in racing line (darker, slightly glossier)
-    {
-      // rubber laid down by tyres: two dark bands (left/right wheels) + long skid streaks
-      const c = document.createElement('canvas'); c.width = 256; c.height = 2048;
-      const x = c.getContext('2d');
-      x.fillStyle = '#000'; x.fillRect(0, 0, 256, 2048); // alphaMap reads the colour, not the canvas alpha
-      const rnd = (() => { let a = 1234567; return () => ((a = (a * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff); })();
-      const band = (cx, w, a) => {
-        const gr = x.createLinearGradient(cx - w, 0, cx + w, 0);
-        gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, `rgba(255,255,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0)');
-        x.fillStyle = gr; x.fillRect(cx - w, 0, 2 * w, 2048);
-      };
-      band(128, 120, 0.35);           // general darkening of the line
-      band(128 - 46, 30, 0.75);       // wheel tracks (≈1.6 m apart on a 4.4 m wide ribbon)
-      band(128 + 46, 30, 0.75);
-      x.globalCompositeOperation = 'lighter';
-      for (let k = 0; k < 420; k++) {   // skid / scrub streaks
-        const cx = 128 + (rnd() < 0.5 ? -46 : 46) + (rnd() - 0.5) * 70, y0 = rnd() * 2048, len = 40 + rnd() * 500;
-        x.strokeStyle = `rgba(255,255,255,${0.05 + rnd() * 0.18})`; x.lineWidth = 2 + rnd() * 9;
-        x.beginPath(); x.moveTo(cx, y0); x.bezierCurveTo(cx + (rnd() - 0.5) * 20, y0 + len / 3, cx + (rnd() - 0.5) * 20, y0 + len * 0.66, cx + (rnd() - 0.5) * 16, y0 + len); x.stroke();
-        x.beginPath(); x.moveTo(cx, y0 - 2048); x.lineTo(cx, y0 - 2048 + len); x.stroke();
-      }
-      x.globalCompositeOperation = 'source-over';
-      const alpha = new THREE.CanvasTexture(c);
-      alpha.wrapT = THREE.RepeatWrapping; alpha.anisotropy = aniso;
-      const rubberMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.6, transparent: true, opacity: 0.55, alphaMap: alpha, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-      const ln = this.line;
-      group.add(this.ribbon(0, this.n, i => {
-        const w = 2.2 + Math.min(0.8, Math.abs(this.k[i]) * 40);
-        const c0 = Math.max(-half + w, Math.min(half - w, ln[i]));
-        return [[c0 - w, 0.02], [c0, 0.024], [c0 + w, 0.02]];
-      }, rubberMat, { uScale: 1, vScale: 60 }));
     }
     // start/finish line + grid boxes
     group.add(this.buildStartLine(lineMat));
@@ -428,6 +438,23 @@ export class Track {
     scene.add(group);
     this.group = group;
     return group;
+  }
+
+  // per sample: lateral position of the racing line, amount of rubber, braking, tone of the asphalt
+  roadData() {
+    const n = this.n, v = this.lineSpeed, clamp = x => Math.min(1, Math.max(0, x));
+    const rubber = new Float32Array(n), brake = new Float32Array(n), tone = new Float32Array(n), out = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const acc = (v[this.idx(i + 3)] ** 2 - v[this.idx(i - 3)] ** 2) / (12 * this.ds), lat = v[i] * v[i] * this.lineK[i];
+      brake[i] = clamp((-acc - 6) / 18);
+      rubber[i] = 0.5 + 0.5 * Math.max(brake[i], clamp(lat / 32), clamp((acc - 4) / 8) * 0.7);
+    }
+    // sections resurfaced at different times
+    const rng = makeRng(5); let left = 0, t = 1;
+    for (let i = 0; i < n; i++) { if (left-- <= 0) { left = (140 + rng() * 380) / this.ds; t = 0.8 + rng() * 0.4; } tone[i] = t; }
+    const R = this.smooth(rubber, 14), B = this.smooth(brake, 8);
+    for (let i = 0; i < n; i++) out.set([this.line[i], R[i], B[i], tone[i]], i * 4);
+    return out;
   }
 
   ranges(mask) {
@@ -445,7 +472,7 @@ export class Track {
   }
 
   // Generic cross-section ribbon from sample a to b (b may exceed n; wraps)
-  ribbon(a, b, profile, material, { uScale = 1, vScale = 4, receive = true, worldU = false } = {}) {
+  ribbon(a, b, profile, material, { uScale = 1, vScale = 4, receive = true, worldU = false, flipU = false, data = null } = {}) {
     const step = 1;
     const count = Math.floor((b - a) / step) + 1;
     const closed = b - a >= this.n;
@@ -462,7 +489,7 @@ export class Track {
         pos[k * 3] = this.px[ii] + this.nx(ii) * d;
         pos[k * 3 + 1] = this.py[ii] + y;
         pos[k * 3 + 2] = this.pz[ii] + this.nz(ii) * d;
-        uv[k * 2] = worldU ? d / uScale : (c / (cols - 1)) * uScale;
+        uv[k * 2] = worldU ? d / uScale : (flipU ? 1 - c / (cols - 1) : c / (cols - 1)) * uScale;
         uv[k * 2 + 1] = s / vScale;
       }
     }
@@ -475,6 +502,11 @@ export class Track {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    if (data) { // four values per sample, the same across the road
+      const ex = new Float32Array(count * cols * 4);
+      for (let r = 0; r < count; r++) for (let c = 0; c < cols; c++) for (let q = 0; q < 4; q++) ex[(r * cols + c) * 4 + q] = data[this.idx(a + r) * 4 + q];
+      g.setAttribute('aRoad', new THREE.BufferAttribute(ex, 4));
+    }
     g.setIndex(idx);
     g.computeVertexNormals();
     const mesh = new THREE.Mesh(g, material);
@@ -633,7 +665,7 @@ export class Track {
     geo.rotateX(-Math.PI / 2);
     geo.translate((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
     const pos = geo.attributes.position;
-    const colors = new Float32Array(pos.count * 3);
+    const colors = new Float32Array(pos.count * 3), edge = new Float32Array(pos.count);
     const macro = fbm(256, 4, 4, 99);
     const colA = new THREE.Color(0xffffff), colB = new THREE.Color(0xc8d6b4), colC = new THREE.Color(0xf0e2b0);
     const tmp = new THREE.Color();
@@ -646,16 +678,24 @@ export class Track {
       const m = macro[(mz & 255) * 256 + (mx & 255)];
       tmp.copy(colA).lerp(colB, m);
       if (near.dist > 60) tmp.lerp(colC, Math.min(0.35, (near.dist - 60) / 600));
-      // mowing stripes near the track
-      if (near.dist < 40) tmp.multiplyScalar(0.93 + 0.1 * (Math.floor((x + z) / 6) % 2));
+      edge[v] = near.dist - this.half; // metres from the edge of the road
       colors.set([tmp.r, tmp.g, tmp.b], v * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setAttribute('aEdge', new THREE.BufferAttribute(edge, 1));
     geo.computeVertexNormals();
     // world-space UVs
     const uv = geo.attributes.uv;
     for (let v = 0; v < pos.count; v++) uv.setXY(v, pos.getX(v) / 3.2, pos.getZ(v) / 3.2);
-    const mat = scannedMaterial('leafy_grass', { tint: 0x6f9a3c, recolor: 0.75, brightness: 1.0, macro: 0.45, macroScale: 0.02, normalScale: 1.0, params: { vertexColors: true } });
+    const mat = scannedMaterial('leafy_grass', { tint: 0x6f9a3c, recolor: 0.75, brightness: 1.0, macro: 0.45, macroScale: 0.02, normalScale: 1.0, params: { vertexColors: true }, extra: {
+      id: 'grass', uniforms: {}, vertexPars: 'attribute float aEdge; varying float vEdge;\n', vertex: 'vEdge = aEdge;', fragmentPars: 'varying float vEdge;\n',
+      // mown in bands along the track, worn to the earth right beside it
+      fragment: `
+        float aw = fwidth(vEdge) * 0.5 + 0.12, mown = smoothstep(-aw, aw, abs(mod(vEdge, 6.4) - 3.2) - 1.6);
+        texelColor.rgb *= 1.0 + (mown - 0.5) * 0.2 * smoothstep(34.0, 22.0, vEdge) * smoothstep(2.0, 0.8, aw);
+        float bare = smoothstep(4.6, 2.3, vEdge + (mac - 0.5) * 3.0) * 0.6;
+        texelColor.rgb = mix(texelColor.rgb, vec3(0.17, 0.125, 0.075) * (0.6 + lum * 2.5), bare);`,
+    } });
     this.grassMat = mat;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;

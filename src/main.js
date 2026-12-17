@@ -32,16 +32,17 @@ import { VRUI } from './vrui.js';
 import { DriverHands } from './hands.js';
 import { AudioEngine } from './audio.js';
 import { Effects } from './effects.js';
+import { openPadSetup } from './padsetup.js';
 import { TEAMS, EYE } from './car.js';
 const DEFAULT_EYE = EYE.clone();
 
 // ---------------- settings ----------------
 const DPR = window.devicePixelRatio || 1;
 const QUALITY = {
-  low: { mirrors: false, pixelRatio: 1, shadow: 1024, shadowRange: 50, texSize: 512, aniso: 4, terrainRes: 10, trees: 700, treeShadows: false, fences: false, bloom: false, msaa: 0, skyRes: '1k', crowd: 0.35 },
-  medium: { pixelRatio: Math.min(DPR, 1.25), shadow: 2048, shadowRange: 60, texSize: 1024, aniso: 8, terrainRes: 7, trees: 1600, treeShadows: false, fences: true, bloom: true, msaa: 4, skyRes: '4k', crowd: 0.6 },
-  high: { pixelRatio: Math.min(DPR, 1.5), shadow: 4096, shadowRange: 75, texSize: 1024, aniso: 16, terrainRes: 5, trees: 2600, treeShadows: true, fences: true, bloom: true, msaa: 4, skyRes: '4k', crowd: 0.8 },
-  ultra: { pixelRatio: Math.min(DPR, 2), shadow: 4096, shadowRange: 90, texSize: 2048, aniso: 16, terrainRes: 4, trees: 4200, treeShadows: true, fences: true, bloom: true, msaa: 8, skyRes: '4k', crowd: 0.9, ao: true },
+  low: { mirrors: false, pixelRatio: 1, shadow: 1024, shadowRange: 50, texSize: 512, aniso: 4, terrainRes: 10, trees: 700, treeShadows: false, fences: false, bloom: false, msaa: 0, skyRes: '1k', crowd: 0.45, crowdDetail: 0, cornerStands: 5 },
+  medium: { pixelRatio: Math.min(DPR, 1.25), shadow: 2048, shadowRange: 60, texSize: 1024, aniso: 8, terrainRes: 7, trees: 1600, treeShadows: false, fences: true, bloom: true, msaa: 4, skyRes: '4k', crowd: 0.7, crowdDetail: 45, cornerStands: 9 },
+  high: { pixelRatio: Math.min(DPR, 1.5), shadow: 4096, shadowRange: 75, texSize: 1024, aniso: 16, terrainRes: 5, trees: 2600, treeShadows: true, fences: true, bloom: true, msaa: 4, skyRes: '4k', crowd: 0.86, crowdDetail: 62, cornerStands: 14 },
+  ultra: { pixelRatio: Math.min(DPR, 2), shadow: 4096, shadowRange: 90, texSize: 2048, aniso: 16, terrainRes: 4, trees: 4200, treeShadows: true, fences: true, bloom: true, msaa: 8, skyRes: '4k', crowd: 0.93, crowdDetail: 95, cornerStands: 18, ao: true },
 };
 const store = {
   get(k, d) { try { const v = localStorage.getItem('apexgp.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -111,7 +112,7 @@ const scenery = buildScenery(scene, track, Q);
 buildPitLane(scene, track);
 const props = buildProps(scene, track, Q, scenery.group);
 const effects = new Effects(scene);
-const crowdLife = new CrowdLife(props.crowdUniforms, scenery.group.userData.crowd?.stands || []);
+const crowdLife = new CrowdLife(props.crowd);
 
 // ---------------- camera & post ----------------
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.08, 12000);
@@ -194,6 +195,8 @@ const input = new Input();
 const audio = new AudioEngine();
 const hud = new HUD(track);
 input.settings.vrSteer = settings.vrSteer;
+input.profiles = store.get('pads', {});
+input.onProfiles = p => store.set('pads', p);
 // in-headset menus, heads-up strip and laser pointers (the DOM overlays are not drawn inside VR)
 const vrui = new VRUI(renderer, xrRig, {
   settings, quality: builtQuality,
@@ -410,7 +413,7 @@ const vrStaticCasters = [];
 function vrPerformance(on) {
   if (on === !!vrPerformance.on) return;
   vrPerformance.on = on;
-  props.setLiteCrowd(on);             // ~30 instead of ~600 triangles per spectator
+  props.setLiteCrowd(on);             // ~70 instead of ~600 triangles per spectator
   props.lodScale = on ? 0.5 : 1;      // detailed garages only when close
   // only the cars cast shadows (the static scenery's shadow pass alone can be hundreds of draw calls)
   if (on) {
@@ -551,6 +554,8 @@ document.getElementById('quitBtn').onclick = () => { if (audio.ctx) audio.ctx.re
 // gamepad status in menu
 const padStatus = document.getElementById('padStatus');
 input.onGamepad = id => { padStatus.textContent = '🎮 Connected: ' + id; padStatus.classList.add('ok'); };
+const wheelBtn = document.getElementById('wheelBtn');
+wheelBtn.onclick = () => openPadSetup(input, () => wheelBtn.focus());
 
 // ---------------- main loop ----------------
 const clock = new THREE.Timer();

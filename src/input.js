@@ -1,4 +1,6 @@
-// Input: keyboard, standard gamepads (Xbox / PlayStation), racing wheels (basic), and WebXR controllers.
+// Input: keyboard, standard gamepads (Xbox / PlayStation), racing wheels (see padsetup.js), and WebXR controllers.
+import { STANDARD, builtInProfile, readPedal, readSteer } from './padsetup.js';
+
 export class Input {
   constructor() {
     this.keys = new Set();
@@ -8,6 +10,8 @@ export class Input {
     this.source = 'keyboard';
     this.xrSession = null;
     this.gamepadName = '';
+    this.profiles = {};      // saved wheel setups by gamepad id
+    this.seen = new Map();   // gamepad index -> axes that have moved since it was plugged in
     this.settings = { steerLinearity: 1.6, deadzone: 0.06, wheelMode: false };
     addEventListener('keydown', e => {
       if (e.repeat) return;
@@ -19,8 +23,12 @@ export class Input {
     });
     addEventListener('keyup', e => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
-    addEventListener('gamepadconnected', e => { this.gamepadName = e.gamepad.id; this.onGamepad?.(e.gamepad.id); });
+    addEventListener('gamepadconnected', e => { this.seen.delete(e.gamepad.index); this.gamepadName = e.gamepad.id; this.onGamepad?.(e.gamepad.id); });
   }
+
+  profileFor(id) { return this.profiles[id] || builtInProfile(id); }
+  saveProfile(id, profile) { if (profile) this.profiles[id] = profile; else delete this.profiles[id]; this.onProfiles?.(this.profiles); }
+  seenAxes(gp) { if (!this.seen.has(gp.index)) this.seen.set(gp.index, new Set()); return this.seen.get(gp.index); }
 
   consume(name) { const had = this.edges.has(name); this.edges.delete(name); return had; }
 
@@ -61,11 +69,15 @@ export class Input {
       const pressed = i => !!(bt[i] && (bt[i].pressed || bt[i].value > 0.5));
       const steerRaw = ax[0] || 0;
       const dz = this.settings.deadzone;
-      const isWheel = /wheel|g29|g920|g923|t300|t150|fanatec|moza|thrustmaster|logitech g/i.test(gp.id);
+      const profile = this.profileFor(gp.id), map = profile ? profile.buttons : STANDARD;
+      const isWheel = profile ? profile.wheel : /wheel|g29|g920|g923|t300|t150|fanatec|moza|thrustmaster|logitech g/i.test(gp.id);
       let st = Math.abs(steerRaw) < dz ? 0 : Math.sign(steerRaw) * (Math.abs(steerRaw) - dz) / (1 - dz);
       if (!isWheel) st = Math.sign(st) * Math.pow(Math.abs(st), this.settings.steerLinearity);
       let thr = val(7), brk = val(6);
-      if (isWheel && gp.mapping !== 'standard') {
+      if (profile) {
+        const seen = this.seenAxes(gp);
+        st = readSteer(gp, profile.steer); thr = readPedal(gp, profile.throttle, seen); brk = readPedal(gp, profile.brake, seen);
+      } else if (isWheel && gp.mapping !== 'standard') {
         // common wheel layout: pedals on axes 1/2 (range 1..-1)
         thr = ax[2] !== undefined ? (1 - ax[2]) / 2 : thr;
         brk = ax[3] !== undefined ? (1 - ax[3]) / 2 : brk;
@@ -76,20 +88,17 @@ export class Input {
         s.steer = st;
         s.throttle = thr;
         s.brake = brk;
-        s.drs = pressed(0);
-        s.lookBack = pressed(1);
+        s.drs = pressed(map.drs);
+        s.lookBack = pressed(map.lookBack);
         this.isWheel = isWheel;
       }
-      if (this.edge(id, 5, pressed(5))) this.edges.add('up');
-      if (this.edge(id, 4, pressed(4))) this.edges.add('down');
-      if (this.edge(id, 3, pressed(3))) this.edges.add('camera');
-      if (this.edge(id, 8, pressed(8))) this.edges.add('reset');
-      if (this.edge(id, 9, pressed(9))) this.edges.add('pause');
-      if (this.edge(id, 2, pressed(2))) this.edges.add('autopilot');
-      if (this.edge(id, 12, pressed(12))) this.edges.add('up');
-      if (this.edge(id, 13, pressed(13))) this.edges.add('down');
-      if (this.edge(id, 10, pressed(10))) this.edges.add('recenter');
-      if (this.edge(id, 15, pressed(15))) this.edges.add('box');      // D-pad right
+      for (const name of ['up', 'down', 'camera', 'reset', 'pause', 'autopilot', 'recenter', 'box', 'mute', 'hud']) {
+        if (map[name] !== undefined && this.edge(id, map[name], pressed(map[name]))) this.edges.add(name);
+      }
+      if (!profile) { // D-pad up / down also change gear
+        if (this.edge(id, 12, pressed(12))) this.edges.add('up');
+        if (this.edge(id, 13, pressed(13))) this.edges.add('down');
+      }
     }
 
     // ---- WebXR controllers (Quest etc.) ----

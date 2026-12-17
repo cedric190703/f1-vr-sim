@@ -7,6 +7,7 @@
     "dev": "vite --host",
     "build": "vite build",
     "preview": "vite preview --host",
+    "wheel": "node hardware/wheel/build.mjs",
     "dev:vr": "HTTPS=1 vite --host --port 5443 --strictPort --bypass-lock",
     "quest:usb": "adb reverse tcp:5173 tcp:5173 && echo 'Quest: open http://localhost:5173 in the Quest Browser (keep npm run dev running)'"
   },
@@ -18,6 +19,7 @@
     "@gltf-transform/extensions": "^4.5.1",
     "@gltf-transform/functions": "^4.5.1",
     "@vitejs/plugin-basic-ssl": "latest",
+    "manifold-3d": "^4.0.0",
     "meshoptimizer": "^1.3.0",
     "sharp": "^0.35.6",
     "vite": "^8.4.2"

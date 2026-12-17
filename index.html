@@ -151,7 +151,21 @@
   #startLights div.on { background: radial-gradient(circle at 40% 35%, #ff8080, #ff0000 45%, #900 100%); box-shadow: 0 0 30px #ff0000; }
   #hint { position: absolute; bottom: 8px; left: 14px; font-size: 11px; color: rgba(255,255,255,0.45); }
 
-  #pause, #results { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.6); z-index: 25; backdrop-filter: blur(4px); }
+  .linkbtn { margin-top: 6px; padding: 7px 14px; border: 0; border-radius: 8px; background: #22252c; color: #fff; font: 600 13px 'Titillium Web'; cursor: pointer; }
+  .linkbtn:hover { background: var(--red); }
+  #padsetup .pcard { width: min(560px, 92vw); box-sizing: border-box; }
+  .ps-name { color: #aab; font-size: 13px; overflow-wrap: anywhere; }
+  .ps-step { font-size: 20px; font-weight: 700; min-height: 58px; }
+  .ps-bars { display: grid; grid-template-columns: 80px 1fr; gap: 8px 12px; align-items: center; font-size: 13px; color: #cdd; margin-bottom: 10px; }
+  .ps-bar { position: relative; height: 12px; background: #1d2026; border-radius: 6px; overflow: hidden; }
+  .ps-bar i { position: absolute; top: 0; bottom: 0; left: 0; width: 0; background: #3aa0ff; }
+  .ps-bar.throttle i { background: #18e05a; } .ps-bar.brake i { background: #ff2a2a; }
+  .ps-btns { display: flex; gap: 10px; flex-wrap: wrap; }
+  .ps-btns .btn { min-width: 110px; }
+  .ps-btns [hidden] { display: none; }
+
+  #padsetup { display: flex !important; }
+  #pause, #results, #padsetup { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.6); z-index: 25; backdrop-filter: blur(4px); }
   .pcard { background: rgba(10,11,14,0.94); border: 1px solid var(--line); border-radius: 14px; padding: 28px; min-width: 320px; display: flex; flex-direction: column; gap: 10px; }
   .pcard h2 { margin: 0 0 8px; font-style: italic; font-weight: 900; font-size: 32px; }
   table { border-collapse: collapse; font-size: 15px; min-width: min(640px, 90vw); }
@@ -205,6 +219,9 @@
       <b>Right trigger</b> throttle · <b>Left trigger</b> brake · <b>Stick</b> steer<br>
       <b>A / X</b> gear up / down · <b>Right grip</b> DRS · <b>Left grip</b> autopilot<br>
       <b>Left stick up</b> box (pit stop) · <b>Right stick click</b> recenter view (or <span class="kbd">V</span>). An Xbox controller also works in VR.</div>
+      <div><h4>Steering wheel</h4>
+      Any USB wheel and pedals, or the <b>3D-printed wheel</b> of this project (<b>hardware/wheel</b>): that one is recognised by itself.<br>
+      <button class="linkbtn" id="wheelBtn">Set up or test a wheel</button></div>
       </div>
       <div class="credits">2026 car models by <a href="https://sketchfab.com/Tyler_Dave" target="_blank" style="color:inherit">Tyler_Dave</a> (Sketchfab, CC BY 4.0). Trackside models (CC BY 4.0, Sketchfab): race track pack by alex20010804, TecPro barriers by DylanJade3D, crowd by shahriyarshahrabi, safety car by sohyalebret, F1 garage by xabokhlo, pit crew by syedabbas0815. Sky, textures &amp; trees: <a href="https://polyhaven.com" target="_blank" style="color:inherit">Poly Haven</a> (CC0). Team names and logos belong to their owners — private, non-commercial use only.</div>
     </details>

@@ -85,8 +85,14 @@ export function scannedMaterial(id, opts = {}) {
   };
   mat.userData.uniforms = uniforms;
   const worldUV = opts.worldUV || 0;
+  // extra: { id, uniforms, vertexPars, vertex, fragmentPars, fragment } painted over the scanned colour (texelColor);
+  // the fragment code can also set `matte` (0 = as scanned, 1 = fully rough)
+  const extra = opts.extra;
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, uniforms);
+    Object.assign(sh.uniforms, uniforms, extra?.uniforms);
+    if (extra) {
+      sh.vertexShader = extra.vertexPars + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n' + extra.vertex);
+    }
     if (worldUV) {
       // box-projected world-space UVs: any geometry gets correctly scaled texture without unwrapping
       sh.vertexShader = sh.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
@@ -117,8 +123,12 @@ export function scannedMaterial(id, opts = {}) {
         texelColor.rgb *= 1.0 + uMacro * (mac * 2.2 - 1.0) ;
         float lum = dot(texelColor.rgb, vec3(0.2126, 0.7152, 0.0722));
         texelColor.rgb = mix(texelColor.rgb * uTint, lum * uTint * 2.0, uRecolor) * uBright;
-        diffuseColor *= texelColor;`);
+        float matte = 0.0;
+        ${extra ? extra.fragment : ''}
+        diffuseColor *= texelColor;`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 1.0, matte);');
+    if (extra) sh.fragmentShader = extra.fragmentPars + sh.fragmentShader;
   };
-  mat.customProgramCacheKey = () => 'scanned' + worldUV;
+  mat.customProgramCacheKey = () => 'scanned' + worldUV + (extra ? extra.id : '');
   return mat;
 }

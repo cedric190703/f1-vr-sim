@@ -34,30 +34,34 @@ export function buildScenery(scene, track, quality) {
   const S0 = track.startS;
   const half = track.half;
 
-  // ---------- grandstands (left side of the main straight) ----------
+  // ---------- grandstands: covered ones along the main straight, open ones outside the corners ----------
   const standGeos = [], roofGeos = [], steelGeos = [], railGeos = [], fasciaGeos = [];
-  const seatM = [], personM = [];
   const rng = makeRng(7);
   const density = quality.crowd ?? 0.75;
   const tmpM = new THREE.Matrix4(), off = new THREE.Matrix4();
-  const stands = []; // centre of each stand (crowd sound, crowd reactions)
-  for (let s = S0 - 300; s < S0 + 160; s += 46) {
-    const sMid = s + 21;
+  const stands = []; // { pos: centre, len, M, people: [Matrix4], block: [id], seats: [Matrix4], front } — see crowd.js
+  const addStand = ({ s: sMid, side = 0, len, rows, roof: covered }) => {
     const iMid = track.idx(Math.round(sMid / track.ds));
-    const dIn = track.wall[0][iMid] + 4;
-    const len = 42, rows = 16, rowD = 0.85, rowH = 0.42, base = 2.2;
-    const M = trackMatrix(track, sMid, -dIn, 0);
-    stands.push({ pos: new THREE.Vector3(rows * rowD / 2, base + rows * rowH / 2, 0).applyMatrix4(M), len });
-    // stepped concrete terraces (local +x = away from the track)
+    const dIn = track.wall[side][iMid] + 4;
+    const rowD = 0.85, rowH = 0.42, base = 2.2;
+    // local +x = away from the track, +z along the stand
+    const M = trackMatrix(track, sMid, side ? dIn : -dIn, 0, side ? Math.PI : 0);
+    const st = { pos: new THREE.Vector3(rows * rowD / 2, base + rows * rowH / 2, 0).applyMatrix4(M), len, M, people: [], block: [], seats: [], front: { x: -0.31, top: base + 0.75 }, covered };
+    stands.push(st);
+    // stepped concrete terraces, founded below the ground
     for (let r = 0; r < rows; r++) {
-      const h = base + rowH * r;
-      const b = new THREE.BoxGeometry(rowD, h, len); b.translate(r * rowD + rowD / 2, h / 2 - 0.2, 0);
+      const h = base + rowH * r + 2;
+      const b = new THREE.BoxGeometry(rowD, h, len); b.translate(r * rowD + rowD / 2, h / 2 - 2.2, 0);
       b.applyMatrix4(M); standGeos.push(b);
     }
-    // concrete front parapet + glass/steel railing
-    { const b = new THREE.BoxGeometry(0.3, base + 1.0, len); b.translate(-0.15, (base + 1.0) / 2 - 0.2, 0); b.applyMatrix4(M); standGeos.push(b); }
-    { const r = new THREE.BoxGeometry(0.06, 0.06, len); r.translate(-0.15, base + 1.9, 0); r.applyMatrix4(M); railGeos.push(r); }
-    for (let z = -len / 2; z <= len / 2; z += 2) { const p = new THREE.BoxGeometry(0.05, 1.0, 0.05); p.translate(-0.15, base + 1.3, z); p.applyMatrix4(M); railGeos.push(p); }
+    // concrete front parapet + steel railing (and one at the back of the open stands)
+    { const b = new THREE.BoxGeometry(0.3, base + 3.0, len); b.translate(-0.15, (base + 3.0) / 2 - 2.2, 0); b.applyMatrix4(M); standGeos.push(b); }
+    const rail = (x, y) => {
+      for (const dy of [0, 0.5]) { const r = new THREE.BoxGeometry(0.06, 0.06, len); r.translate(x, y - dy, 0); r.applyMatrix4(M); railGeos.push(r); }
+      for (let z = -len / 2; z <= len / 2; z += 2) { const p = new THREE.BoxGeometry(0.05, 1.0, 0.05); p.translate(x, y - 0.6, z); p.applyMatrix4(M); railGeos.push(p); }
+    };
+    rail(-0.15, base + 1.9);
+    if (!covered) rail(rows * rowD - 0.05, base + rows * rowH + 0.9);
     // aisle stairs every 14 m: no seats there
     const aisle = z => Math.abs(((z + len / 2) % 14) - 7) < 0.6;
     for (let r = 0; r < rows; r++) {
@@ -65,16 +69,17 @@ export function buildScenery(scene, track, quality) {
       for (let z = -len / 2 + 0.3; z < len / 2 - 0.2; z += 0.52) {
         if (aisle(z)) continue;
         off.makeTranslation(x, y, z);
-        tmpM.multiplyMatrices(M, off);
-        seatM.push(tmpM.clone());
+        st.seats.push(new THREE.Matrix4().multiplyMatrices(M, off));
         if (rng() < density) {
-          const yaw = (rng() - 0.5) * 0.5, sc = 0.9 + rng() * 0.2;
-          off.compose(new THREE.Vector3(x + 0.05, y, z + (rng() - 0.5) * 0.06), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(sc, sc, sc));
-          tmpM.multiplyMatrices(M, off);
-          personM.push(tmpM.clone());
+          const yaw = (rng() - 0.5) * 0.5, sc = 0.86 + rng() * 0.24;
+          // standing at the front of the step, not in the seat
+          off.compose(new THREE.Vector3(x - 0.22, y, z + (rng() - 0.5) * 0.1), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(sc, sc, sc));
+          st.people.push(new THREE.Matrix4().multiplyMatrices(M, off));
+          st.block.push(Math.floor((z + len / 2 + 7) / 14)); // between two aisles: fans of a team sit together
         }
       }
     }
+    if (!covered) return;
     // cantilever roof: rear columns, sloped trusses, roof sheet, sponsor fascia
     const depth = rows * rowD, topY = base + rows * rowH;
     const roofY0 = topY + 6.5, roofY1 = topY + 8.5; // front lower edge, rear higher
@@ -103,90 +108,46 @@ export function buildScenery(scene, track, quality) {
       // back tie-down
       chord(depth + 0.6, yTop(depth + 0.6), depth + 0.6, topY - 0.5, 0.25);
     }
+  };
+  for (let s = S0 - 300; s < S0 + 160; s += 46) addStand({ s: s + 21, len: 42, rows: 16, roof: true });
+  // corners: two open stands side by side on the outside, wherever there is room
+  // the slowest corners first: that's where people want to sit
+  for (const c of [...track.corners].sort((a, b) => a.radius - b.radius)) {
+    const side = c.dir > 0 ? 0 : 1;
+    for (const ds of [-17, 17]) {
+      if (stands.length >= 10 + (quality.cornerStands ?? 10)) break;
+      const sc = c.apex * track.ds + ds, i = track.idx(Math.round(sc / track.ds)), len = 30, rows = 11;
+      const rel = track.relS(sc);
+      if (rel > -520 && rel < 300) continue; // main straight and pits
+      const M = trackMatrix(track, sc, (track.wall[side][i] + 4) * (side ? 1 : -1), 0, side ? Math.PI : 0);
+      const v = new THREE.Vector3();
+      // the whole footprint must be behind the barriers of every part of the circuit, and clear of the other stands
+      const free = [[-1, -len / 2], [-1, 0], [-1, len / 2], [10, -len / 2], [10, len / 2], [10, 0]].every(([x, z]) => {
+        v.set(x, 0, z).applyMatrix4(M);
+        const near = track.nearestGlobal(v.x, v.z);
+        const sd = ((v.x - track.px[near.i]) * track.nx(near.i) + (v.z - track.pz[near.i]) * track.nz(near.i)) < 0 ? 0 : 1;
+        return near.dist > track.wall[sd][near.i] + 1.5;
+      });
+      v.set(5, 0, 0).applyMatrix4(M);
+      if (free && stands.every(o => Math.hypot(o.pos.x - v.x, o.pos.z - v.z) > (o.len + len) / 2 + 1)) addStand({ s: sc, side, len, rows, roof: false });
+    }
   }
   g.add(mk(standGeos, concrete), mk(roofGeos, roofMat), mk(steelGeos, steel), mk(railGeos, steel, false));
   const fasciaMat = new THREE.MeshStandardMaterial({ map: bannerTexture('APEX  •  SOLIS ENERGY  •  ORBIT TELECOM  •  HALCYON', '#0d1b3d', '#ffffff', 2048, 96), roughness: 0.5 });
   g.add(mk(fasciaGeos, fasciaMat, false));
-  // plastic seats (seat pan + back) and the crowd
+  // plastic seats (seat pan + back), one batch per stand; the crowd itself is built in crowd.js
   {
     const pan = new THREE.BoxGeometry(0.4, 0.06, 0.44); pan.translate(-0.06, 0.42, 0);
     const back = new THREE.BoxGeometry(0.05, 0.38, 0.42); back.translate(0.16, 0.62, 0);
-    const seatGeo = mergeGeometries(prep([pan, back]));
-    const seats = new THREE.InstancedMesh(seatGeo, new THREE.MeshStandardMaterial({ roughness: 0.45 }), seatM.length);
-    const blue = new THREE.Color(0x1d4fa8), white = new THREE.Color(0xe8e8e8), red = new THREE.Color(0xc0202a);
-    seatM.forEach((m, i) => { seats.setMatrixAt(i, m); const t = (i * 7919) % 97; seats.setColorAt(i, t < 6 ? white : t < 9 ? red : blue); });
-    seats.receiveShadow = true;
-    g.add(seats);
-    // seated spectator: legs, torso, arms (one mesh, shirt colour) + head (skin / cap)
-    const legs = new THREE.BoxGeometry(0.42, 0.13, 0.32); legs.translate(-0.22, 0.52, 0);
-    const shins = new THREE.BoxGeometry(0.12, 0.45, 0.3); shins.translate(-0.42, 0.25, 0);
-    const torso = new THREE.CapsuleGeometry(0.16, 0.36, 3, 8); torso.scale(0.8, 1, 1.15); torso.translate(0.06, 0.86, 0);
-    const armL = new THREE.CapsuleGeometry(0.05, 0.4, 2, 6); armL.rotateZ(0.5); armL.translate(-0.06, 0.82, 0.22);
-    const armR = armL.clone(); armR.translate(0, 0, -0.44);
-    const bodyGeo = mergeGeometries(prep([legs, shins, torso, armL, armR]));
-    const headGeo = new THREE.SphereGeometry(0.11, 10, 8); headGeo.scale(1, 1.15, 0.95); headGeo.translate(0.04, 1.24, 0);
-    const bodies = new THREE.InstancedMesh(bodyGeo, new THREE.MeshStandardMaterial({ roughness: 0.85 }), personM.length);
-    const heads = new THREE.InstancedMesh(headGeo, new THREE.MeshStandardMaterial({ roughness: 0.7 }), personM.length);
-    const shirts = [0xe10600, 0xe10600, 0xffffff, 0x101010, 0x1e3a8a, 0xff8000, 0x00a19c, 0xf5d000, 0x6b7280, 0x2d6a4f, 0x9b1c31, 0xd1d5db];
-    const skins = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac, 0x5c3a21];
-    const c = new THREE.Color();
-    personM.forEach((m, i) => {
-      bodies.setMatrixAt(i, m); heads.setMatrixAt(i, m);
-      bodies.setColorAt(i, c.setHex(shirts[(rng() * shirts.length) | 0]).multiplyScalar(0.75 + rng() * 0.3));
-      heads.setColorAt(i, rng() < 0.25 ? c.setHex(shirts[(rng() * shirts.length) | 0]) : c.setHex(skins[(rng() * skins.length) | 0]));
+    const seatGeo = mergeGeometries(prep([pan, back])), seatMat = new THREE.MeshStandardMaterial({ roughness: 0.45 });
+    const schemes = [[0x1d4fa8, 0xe8e8e8, 0xc0202a], [0xc0202a, 0xe8e8e8, 0x1d4fa8], [0xd9dde2, 0x1d4fa8, 0xc0202a]].map(l => l.map(h => new THREE.Color(h)));
+    stands.forEach((st, k) => {
+      const seats = new THREE.InstancedMesh(seatGeo, seatMat, st.seats.length), [main, b1, b2] = schemes[st.covered ? 0 : 1 + k % 2];
+      st.seats.forEach((m, i) => { seats.setMatrixAt(i, m); const t = (i * 7919) % 97; seats.setColorAt(i, t < 6 ? b1 : t < 9 ? b2 : main); });
+      seats.receiveShadow = true; seats.computeBoundingSphere();
+      g.add(seats);
     });
-    bodies.receiveShadow = heads.receiveShadow = true;
-    for (const im of [bodies, heads]) { im.computeBoundingSphere(); g.add(im); }
-    seats.computeBoundingSphere();
-    // fans move a little (waving / shifting) — cheap animation of a subset
-    // VR version: same people (shared instance matrices and colours) as a standing low-poly figure + a 20-triangle head,
-    // ~60 triangles a person instead of ~600, with cheaper Lambert shading
-    bodyGeo.computeBoundingBox();
-    const bb = bodyGeo.boundingBox, bs = bb.getSize(new THREE.Vector3()), bc = bb.getCenter(new THREE.Vector3());
-    // standing fan, ~60 triangles: legs (dark trousers), a torso wider at the shoulders, two arms (raised by
-    // the crowd shader when they cheer) — the step's front edge, like the detailed crowd
-    const liteBodyGeo = (() => {
-      const X = -0.27;
-      const legs = new THREE.BoxGeometry(0.2, 0.86, 0.3); legs.translate(X, 0.43, 0);
-      const torso = new THREE.BoxGeometry(0.22, 0.6, 0.34);
-      const tp = torso.attributes.position;
-      for (let i = 0; i < tp.count; i++) if (tp.getY(i) > 0) tp.setZ(i, tp.getZ(i) * 1.3); // shoulders
-      torso.translate(X, 1.16, 0);
-      const parts = [legs, torso];
-      for (const sz of [1, -1]) { const a = new THREE.BoxGeometry(0.085, 0.56, 0.085); a.translate(X, 1.42 - 0.28, sz * 0.27); parts.push(a); }
-      const pp = prep(parts);
-      // faces nobody sees (soles, tops hidden by the torso, the backs away from the track): out
-      const drop = (g, test) => {
-        const keep = [], pos = g.attributes.position, nrm = g.attributes.normal;
-        for (let t = 0; t < pos.count; t += 3) if (!test(nrm.getX(t), nrm.getY(t))) keep.push(t, t + 1, t + 2);
-        const out = new THREE.BufferGeometry();
-        for (const k of Object.keys(g.attributes)) {
-          const a = g.attributes[k], arr = new Float32Array(keep.length * a.itemSize);
-          keep.forEach((v, i) => { for (let c = 0; c < a.itemSize; c++) arr[i * a.itemSize + c] = a.array[v * a.itemSize + c]; });
-          out.setAttribute(k, new THREE.BufferAttribute(arr, a.itemSize));
-        }
-        return out;
-      };
-      pp[0] = drop(pp[0], (nx, ny) => Math.abs(ny) > 0.9 || nx > 0.9);
-      pp[1] = drop(pp[1], (nx, ny) => ny < -0.9 || nx > 0.9);
-      const merged = mergeGeometries(pp);
-      const n = merged.attributes.position.count, arm = new Float32Array(n), leg = new Float32Array(n);
-      leg.fill(1, 0, pp[0].attributes.position.count);
-      let o = pp[0].attributes.position.count + pp[1].attributes.position.count;
-      for (const [k, sz] of [[2, 1], [3, -1]]) { const c = pp[k].attributes.position.count; arm.fill(sz, o, o + c); o += c; }
-      merged.setAttribute('aArm', new THREE.BufferAttribute(arm, 1));
-      merged.setAttribute('aLeg', new THREE.BufferAttribute(leg, 1));
-      return merged;
-    })();
-    const liteHeadGeo = new THREE.IcosahedronGeometry(0.105, 0); liteHeadGeo.scale(1, 1.15, 0.95); liteHeadGeo.translate(-0.27, 1.6, 0);
-    const lite = [[liteBodyGeo, bodies], [liteHeadGeo, heads]].map(([geo, src]) => {
-      const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial(), personM.length);
-      im.instanceMatrix = src.instanceMatrix; im.instanceColor = src.instanceColor;
-      im.boundingSphere = src.boundingSphere; im.visible = false;
-      g.add(im);
-      return im;
-    });
-    g.userData.crowd = { bodies, heads, lite, base: personM, rng, stands };
+    g.userData.crowd = { stands, rng };
   }
 
   // ---------- pit building (right side) ----------
@@ -291,7 +252,7 @@ export function buildScenery(scene, track, quality) {
   }
 
   // ---------- trees ----------
-  g.add(buildTrees(track, quality));
+  g.add(buildTrees(track, quality, stands));
 
   // ---------- distant hills (noise-displaced ring) ----------
   {
@@ -336,6 +297,8 @@ export function buildScenery(scene, track, quality) {
       const i = track.idx(Math.round(s / track.ds));
       if (side === 1 && track.pit && track.relS(s) > track.pit.entry - 30 && track.relS(s) < track.pit.exit + 160) continue; // pit roads
       const d = (track.wall[side][i] + 1.5) * (side ? 1 : -1);
+      const at = track.pointAt(s, d);
+      if (stands.some(st => Math.hypot(st.pos.x - at.x, st.pos.z - at.z) < st.len / 2 + 3)) continue; // not in front of the spectators
       const b = new THREE.BoxGeometry(2, 2.4, 2); b.translate(0, 1.2, 0); b.applyMatrix4(trackMatrix(track, s, d));
       posts.push(b);
     }
@@ -385,7 +348,7 @@ function buildStartLights(track, s) {
   };
 }
 
-function buildTrees(track, quality) {
+function buildTrees(track, quality, stands) {
   const rng = makeRng(42);
   const count = quality.trees;
   const species = Object.values(ASSETS.trees);
@@ -413,6 +376,7 @@ function buildTrees(track, quality) {
     // keep the main straight surroundings clear (stands / pits)
     const sAlong = near.i * track.ds;
     if (Math.abs(sAlong - track.startS + 60) < 300 && near.dist < 90) continue;
+    if (stands.some(st => Math.hypot(st.pos.x - x, st.pos.z - z) < st.len / 2 + 11)) continue;
     // clustering: prefer forest patches
     const patch = Math.sin(x * 0.011) * Math.cos(z * 0.013) + Math.sin((x + z) * 0.004);
     if (patch < -0.2 && rng() > 0.15) continue;

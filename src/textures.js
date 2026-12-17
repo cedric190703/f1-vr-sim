@@ -150,15 +150,78 @@ export function gravelTextures(size = 512) {
 }
 
 // ---------- kerb (red/white) ----------
+// wear of the road, one mask per channel (not a colour texture):
+//   r: rubber streaks, 6 m across the racing line; g: paving joints, sealed cracks and repairs, full road width;
+//   b: pairs of skid marks left under braking, 6 m across the racing line
+export function roadWearTexture() {
+  const W = 1024, H = 2048, c = canvas(W, H), x = c.getContext('2d'), rng = makeRng(77);
+  x.fillStyle = '#000'; x.fillRect(0, 0, W, H);
+  x.globalCompositeOperation = 'lighter'; x.lineCap = 'round';
+  const rgb = (ch, v) => `rgb(${ch === 0 ? v | 0 : 0},${ch === 1 ? v | 0 : 0},${ch === 2 ? v | 0 : 0})`;
+  // everything is drawn twice so that the texture repeats along the road
+  const twice = f => { for (const o of [0, -H]) { x.save(); x.translate(0, o); f(); x.restore(); } };
+  const m = W / 6; // pixels per metre across (r, b)
+  for (let k = 0; k < 900; k++) {
+    const cx = W / 2 + (rng() < 0.5 ? -0.8 : 0.8) * m + (rng() + rng() - 1) * 1.1 * m, y = rng() * H, len = 120 + rng() * 900, w = 3 + rng() * 26, b = (rng() - 0.5) * 30, col = rgb(0, 10 + rng() * 34);
+    twice(() => { x.strokeStyle = col; x.lineWidth = w; x.beginPath(); x.moveTo(cx, y); x.quadraticCurveTo(cx + b, y + len / 2, cx + b * 0.4, y + len); x.stroke(); });
+  }
+  for (let k = 0; k < 26; k++) {
+    const cx = W / 2 + (rng() + rng() - 1) * 1.2 * m, y = rng() * H, len = 260 + rng() * 800, drift = (rng() - 0.5) * 70, only = rng() < 0.35 ? (rng() < 0.5 ? -1 : 1) : 0, a = 60 + rng() * 120;
+    for (const s of [-1, 1]) {
+      if (only && s !== only) continue;
+      for (let i = 0; i < 9; i++) { // a tyre leaves several thin parallel lines
+        const px = cx + s * 0.8 * m + (i - 4) * 6, v = a * (0.35 + rng() * 0.65) / 1.6, w = 3 + rng() * 4;
+        twice(() => {
+          const g = x.createLinearGradient(0, y, 0, y + len); g.addColorStop(0, rgb(2, 0)); g.addColorStop(0.25, rgb(2, v)); g.addColorStop(0.85, rgb(2, v)); g.addColorStop(1, rgb(2, 0));
+          x.strokeStyle = g; x.lineWidth = w; x.beginPath(); x.moveTo(px, y); x.quadraticCurveTo(px + drift * 0.3, y + len / 2, px + drift, y + len); x.stroke();
+        });
+      }
+    }
+  }
+  // joints between the paver's passes, cross joints, sealed cracks
+  const line = (pts, w, v) => twice(() => { x.strokeStyle = rgb(1, v); x.lineWidth = w; x.beginPath(); pts.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.stroke(); });
+  for (const u of [0.335, 0.668]) line(Array.from({ length: 65 }, (_, i) => [u * W + Math.sin(i / 64 * Math.PI * 6) * 2, i / 64 * H]), 3, 150);
+  for (const v of [0.18, 0.57]) line([[0, v * H], [W, v * H]], 2, 190);
+  for (let k = 0; k < 16; k++) {
+    let a = rng() * W, b = rng() * H; const across = rng() < 0.4, pts = [[a, b]];
+    for (let i = 0; i < 14; i++) { a += across ? 10 + rng() * 22 : (rng() - 0.5) * 26; b += across ? (rng() - 0.5) * 8 : 6 + rng() * 12; pts.push([a, b]); }
+    line(pts, 4 + rng() * 5, 120 + rng() * 100);
+  }
+  for (let k = 0; k < 5; k++) { // rectangular repairs
+    const px = rng() * W * 0.75, y = rng() * H, w = W * (0.1 + rng() * 0.2), h = 40 + rng() * 120;
+    twice(() => { x.fillStyle = rgb(1, 48); x.fillRect(px, y, w, h); x.strokeStyle = rgb(1, 110); x.lineWidth = 3; x.strokeRect(px, y, w, h); });
+  }
+  const t = toTexture(c); t.colorSpace = THREE.NoColorSpace;
+  return t;
+}
+
+// painted concrete kerb: 10 m of red and white blocks with transverse ridges, worn paint and black tyre marks.
+// u: 0 = track side. Returns { map, normalMap }
 export function kerbTexture() {
-  const c = canvas(64, 256), ctx = c.getContext('2d');
-  ctx.fillStyle = '#d8d8d4'; ctx.fillRect(0, 0, 64, 256);
-  ctx.fillStyle = '#c4161c'; ctx.fillRect(0, 0, 64, 128);
-  // slight grime
-  const rng = makeRng(9);
-  ctx.globalAlpha = 0.12;
-  for (let i = 0; i < 400; i++) { ctx.fillStyle = '#000'; ctx.fillRect(rng() * 64, rng() * 256, 2, 2); }
-  return toTexture(c);
+  const W = 256, H = 2048, c = canvas(W, H), ctx = c.getContext('2d'), rng = makeRng(9), M = H / 10; // M: pixels per metre along
+  for (let k = 0; k < 4; k++) { ctx.fillStyle = k % 2 ? '#dcdad2' : '#bd1a1f'; ctx.fillRect(0, k * H / 4, W, H / 4); }
+  const noise = fbm(256, 5, 6, 21), img = ctx.getImageData(0, 0, W, H), d = img.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4, n = noise[(y & 255) * 256 + x], n2 = noise[((y >> 3) & 255) * 256 + ((x >> 1) & 255)];
+    const wear = Math.min(1, Math.max(0, (n * 0.6 + n2 * 0.6 - 0.66) * 6));   // paint gone: bare concrete
+    const dirt = 0.8 + 0.28 * n2;
+    for (let q = 0; q < 3; q++) d[i + q] = (d[i + q] * (1 - wear * 0.55) + [122, 118, 110][q] * wear * 0.55) * dirt;
+  }
+  ctx.putImageData(img, 0, 0);
+  for (let k = 0; k < 60; k++) { // tyre marks, mostly on the track side
+    const x = Math.pow(rng(), 1.8) * W, y = rng() * H, len = (0.8 + rng() * 5) * M, dx = (rng() - 0.35) * 60;
+    for (const o of [0, -H]) { ctx.strokeStyle = `rgba(12,12,13,${0.06 + rng() * 0.22})`; ctx.lineWidth = 6 + rng() * 30; ctx.beginPath(); ctx.moveTo(x, y + o); ctx.quadraticCurveTo(x + dx, y + o + len / 2, x + dx * 0.2, y + o + len); ctx.stroke(); }
+  }
+  const map = toTexture(c);
+  // ridges across the kerb every 42 cm: the normal leans along v
+  const nc = canvas(4, H), nx = nc.getContext('2d'), ni = nx.createImageData(4, H);
+  for (let y = 0; y < H; y++) {
+    const f = (y / H * 24) % 1, slope = f < 0.25 ? Math.sin(f / 0.25 * Math.PI) : f > 0.62 && f < 0.87 ? -Math.sin((f - 0.62) / 0.25 * Math.PI) : 0;
+    for (let x = 0; x < 4; x++) ni.data.set([128, 128 + slope * 95, 215, 255], (y * 4 + x) * 4);
+  }
+  nx.putImageData(ni, 0, 0);
+  const normalMap = toTexture(nc); normalMap.colorSpace = THREE.NoColorSpace;
+  return { map, normalMap };
 }
 
 // ---------- carbon fibre ----------
