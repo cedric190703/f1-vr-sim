@@ -693,6 +693,7 @@ function frame() {
   if (mode === 'race' && race.state === 'racing' && lastPos && pc.pos < lastPos) crowdLife.event('overtake');
   lastPos = pc.pos;
   crowdCars.length = 0; for (const c of race.cars) crowdCars.push(c.phys);
+  if (mode !== 'paused') scenery.update(dt);
   crowdLife.update(mode === 'paused' ? 0 : dt, crowdCars);
   if (mode !== 'paused') {
     camera.getWorldPosition(tmpV);
