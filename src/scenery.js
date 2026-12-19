@@ -1,4 +1,5 @@
 // Trackside scenery: grandstands, pit building, start lights, bridge, trees, boards, distant hills.
+import { buildLandmarks, wheelSite } from './landmarks.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ASSETS, scannedMaterial } from './assets.js';
@@ -291,7 +292,7 @@ export function buildScenery(scene, track, quality) {
   }
 
   // ---------- marshal posts ----------
-  const posts = [];
+  const posts = [], windows = [];
   for (let s = 100; s < track.length; s += 260) {
     for (const side of [0, 1]) {
       const i = track.idx(Math.round(s / track.ds));
@@ -299,14 +300,20 @@ export function buildScenery(scene, track, quality) {
       const d = (track.wall[side][i] + 1.5) * (side ? 1 : -1);
       const at = track.pointAt(s, d);
       if (stands.some(st => Math.hypot(st.pos.x - at.x, st.pos.z - at.z) < st.len / 2 + 3)) continue; // not in front of the spectators
-      const b = new THREE.BoxGeometry(2, 2.4, 2); b.translate(0, 1.2, 0); b.applyMatrix4(trackMatrix(track, s, d));
-      posts.push(b);
+      const M = trackMatrix(track, s, d);
+      posts.push(new THREE.BoxGeometry(2, 2, 2).translate(0, 0.3, 0).applyMatrix4(M),
+        new THREE.BoxGeometry(2.5, 0.18, 2.5).translate(0, 2.55, 0).applyMatrix4(M));
+      windows.push(new THREE.BoxGeometry(1.94, 1.16, 1.94).translate(0, 1.88, 0).applyMatrix4(M));
+      for (const x of [-0.95, 0.95]) for (const z of [-0.95, 0.95]) {
+        posts.push(new THREE.BoxGeometry(0.12, 1.16, 0.12).translate(x, 1.88, z).applyMatrix4(M));
+      }
     }
   }
+  g.add(mk(windows, darkGlass));
   g.add(mk(posts, new THREE.MeshStandardMaterial({ color: 0xff6a00, roughness: 0.7 })));
 
   scene.add(g);
-  return { group: g, lights };
+  return { group: g, lights, update: buildLandmarks(g, track, quality) };
 }
 
 function mk(geos, mat, cast = true, receive = true) {
@@ -369,6 +376,7 @@ function buildTrees(track, quality, stands) {
   while (placed < count && tries < count * 20) {
     tries++;
     const x = -1050 + rng() * 2100, z = -600 + rng() * 1800;
+    if (Math.hypot(x - wheelSite.x, z - wheelSite.z) < 38) continue;
     const near = track.nearestGlobal(x, z, 10);
     const side = ((x - track.px[near.i]) * track.nx(near.i) + (z - track.pz[near.i]) * track.nz(near.i)) < 0 ? 0 : 1;
     const wall = track.wall[side][near.i];
